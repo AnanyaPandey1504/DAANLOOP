@@ -1,0 +1,15 @@
+{
+  "name": "daanloop-blanket-run",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend",
+    "infrastructure"
+  ],
+  "scripts": {
+    "dev:frontend": "npm --workspace frontend run dev",
+    "build:frontend": "npm --workspace frontend run build",
+    "typecheck:frontend": "npm --workspace frontend run typecheck"
+  }
+}
