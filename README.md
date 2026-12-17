@@ -1,0 +1,143 @@
+<div align="center">
+
+# BLANKET RUN
+
+**Anonymous Campus Clothing Donation & Distribution Platform**
+
+Zero-PII QR donations · Physically verified inventory · Concurrency-safe NGO allocation · AWS Serverless
+
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![AWS Serverless](https://img.shields.io/badge/AWS-Serverless-FF9900?style=flat-square&logo=amazonaws&logoColor=white)](docs/architecture.md)
+[![DynamoDB](https://img.shields.io/badge/DynamoDB-Transactional-4053D6?style=flat-square&logo=amazondynamodb&logoColor=white)](docs/database.md)
+[![Zod](https://img.shields.io/badge/Validation-Zod-3E67B1?style=flat-square)](docs/api.md)
+
+[Architecture](docs/architecture.md) · [API Contract](docs/api.md) · [Database Schema](docs/database.md) · [Full Spec](docs/context.md)
+
+</div>
+
+---
+
+## Overview
+
+**Blanket Run** (`DAANLOOP`) bridges anonymous campus clothing donors, student volunteers, administrators, and partner NGOs across three fixed physical drop locations (**Girls' Hostel**, **Boys' Hostel**, and **Residential Area**).
+
+Donors scan a location-bound QR code, declare items, attach a mandatory photograph, and submit with **zero registration or personal data**—receiving a Donation ID and a private tracking token. Volunteers batch-collect and physically inspect every drop before usable items enter live inventory, while NGOs request verified stock allocated through atomic database transactions.
+
+> **Core invariant:** Unverified donor declarations never appear as available inventory, and donor identity never enters the database, logs, or audit trail.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        D["Anonymous Donor<br/>(QR Mobile Web)"]
+        S["Volunteer · Admin · NGO<br/>(Cognito RBAC)"]
+    end
+
+    subgraph Edge["AWS Edge & API"]
+        AMP["AWS Amplify<br/>(React + TS)"]
+        APIGW["API Gateway REST /v1<br/>+ WAF & Throttling"]
+        COG["Amazon Cognito"]
+    end
+
+    subgraph Compute["AWS Lambda (Node.js + TS + Zod)"]
+        PUB["Donor & Tracking"]
+        OPS["Batch · Inventory · Delivery"]
+        EXIF["EXIF Sanitizer"]
+    end
+
+    subgraph Data["Storage & Events"]
+        DDB[("DynamoDB<br/>Core Tables")]
+        TOK[("DynamoDB<br/>TrackingTokens")]
+        S3[("Private S3<br/>Photos")]
+        EB["EventBridge"]
+    end
+
+    D & S --> AMP
+    D --> APIGW
+    S --> COG --> APIGW
+    APIGW --> PUB & OPS
+    PUB --> DDB & TOK & S3 & EB
+    S3 --> EXIF --> S3
+    OPS --> DDB & S3 & EB
+```
+
+### Tech Stack
+
+| Layer | Technology | Role |
+| :--- | :--- | :--- |
+| **Frontend** | React + TypeScript · **AWS Amplify** | Donor QR flow + Volunteer, Admin, and NGO dashboards |
+| **Auth & RBAC** | **Amazon Cognito** | JWT auth with `ADMIN`, `VOLUNTEER`, and `NGO` groups (donors unauthenticated) |
+| **API Layer** | **Amazon API Gateway (REST `/v1`)** | Routing, Cognito authorizer, rate limiting, and WAF protection |
+| **Compute** | **AWS Lambda (Node.js + TS)** + **Zod** | Stateless handlers, strict schema & state-transition validation |
+| **Database** | **Amazon DynamoDB** | On-demand tables, GSIs, TTL cleanup, and `TransactWriteItems` |
+| **Storage** | **Amazon S3 (Private)** | Short-lived presigned upload/read URLs + async EXIF/GPS stripping |
+| **Events** | **Amazon EventBridge** | Asynchronous notifications, audit fan-out, and workflow triggers |
+
+---
+
+## Key Engineering Guarantees
+
+- **Zero-PII Privacy & IAM Isolation:** Tracking tokens use 256-bit CSPRNG entropy stored exclusively as `HMAC-SHA256(token, pepper)` in a dedicated `TrackingTokens` table. Volunteer, Admin, and NGO Lambdas hold **zero IAM permissions** on that table.
+- **EXIF / GPS Scrubbing:** Donor photos are uploaded directly to private S3 via 5-minute MIME/size-restricted presigned URLs, verified server-side (`HeadObject`) on submit, and stripped of EXIF/GPS metadata on ingest to prevent accidental deanonymization.
+- **Atomic Inventory Concurrency:** Every reservation, release, verification, and delivery confirmation runs inside a DynamoDB `TransactWriteItems` call with conditional guards (`availableQuantity >= :qty`, optimistic `version` checks)—eliminating double-reservation under concurrent NGO requests.
+- **Idempotent State Mutations:** Submission, batch verification, request approval, and delivery confirmation enforce an `Idempotency-Key` header backed by a TTL-enabled `IdempotencyKeys` table so network retries never double-deduct or double-credit stock.
+- **Strict Inventory Accounting:**
+  ```text
+  verifiedQuantity = availableQuantity + reservedQuantity + pickedUpQuantity + inTransitQuantity + deliveredQuantity
+  ```
+
+---
+
+## Workflow Lifecycle
+
+| Phase | Actor | State Transition & System Action |
+| :--- | :--- | :--- |
+| **1. Drop & Submit** | Anonymous Donor | Scans location QR (`LOC-01`–`LOC-03`) → uploads photo → `DRAFT` → `PENDING_COLLECTION` + one-time `trackingToken` |
+| **2. Batch Collect** | Volunteer | Views location-aggregated queue → creates collection batch → confirms physical pickup (`COLLECTED`) |
+| **3. Physical Verify** | Volunteer | Records usable vs. damaged counts → commits **only usable items** to `Inventory` (`VERIFIED` / `COMPLETED`) |
+| **4. Request & Reserve** | NGO → Admin | NGO requests `AVAILABLE` stock → Admin approves/partially approves → atomic `AVAILABLE` → `RESERVED` |
+| **5. Deliver & Confirm** | Volunteer → NGO | `RESERVED` → `PICKED_UP` → `IN_TRANSIT` → NGO confirms receipt → `DELIVERED` & request `COMPLETED` |
+
+---
+
+## Repository Structure
+
+```text
+DAANLOOP/
+├── frontend/               # React + TypeScript portals (Donor, Volunteer, Admin, NGO)
+├── backend/                # Node.js + TypeScript Lambda handlers, domain services, Zod schemas
+├── infrastructure/         # AWS IaC (API Gateway, Lambda, DynamoDB, S3, Cognito, EventBridge)
+├── docs/
+│   ├── context.md          # Master product specification & acceptance criteria
+│   ├── architecture.md     # Serverless topology, sequence diagrams, security & event catalog
+│   ├── api.md              # Complete /v1 REST API contract, RBAC matrix & payloads
+│   └── database.md         # DynamoDB tables, GSIs, TTL policies & transaction blueprints
+├── .env.example            # Required environment variables template
+└── package.json            # Monorepo workspace root
+```
+
+---
+
+## Roadmap
+
+- [x] Architecture, security model, REST `/v1` API contract, and DynamoDB transactional schema
+- [ ] **Phase 1 — Foundation:** Monorepo workspace, IaC stack, Cognito groups, DynamoDB tables, private S3 bucket, 3 drop locations
+- [ ] **Phase 2 — Anonymous Donor Module:** QR resolution, item/quantity UI, presigned S3 upload + EXIF sanitizer, token tracking
+- [ ] **Phase 3 — Volunteer & Inventory:** Pending queue by location, batch collection, physical verification, live verified inventory
+- [ ] **Phase 4 — NGO & Delivery:** NGO requests, atomic admin approval/reservation, dispatch, receipt confirmation & audit timeline
+- [ ] **Phase 5 — Post-MVP:** Smart collection prioritization, route optimization, duplicate photo detection, impact analytics
+
+---
+
+## Documentation
+
+| Document | Contents |
+| :--- | :--- |
+| [docs/context.md](docs/context.md) | Full product vision, user roles, drop locations, scope, and testing checklist |
+| [docs/architecture.md](docs/architecture.md) | AWS topology, sequence flows, EXIF scrubbing, token security, and EventBridge catalog |
+| [docs/api.md](docs/api.md) | All `/v1` endpoints, request/response schemas, idempotency contract, and error codes |
+| [docs/database.md](docs/database.md) | All 10 DynamoDB tables, keys/GSIs, invariants, and `TransactWriteItems` blueprints |
