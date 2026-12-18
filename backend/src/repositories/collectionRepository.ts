@@ -7,30 +7,48 @@ import type {
 } from "../types/collection.types";
 
 /**
+ * Inventory quantities to add after successful collection verification.
+ */
+export interface InventoryIntakeAllocation {
+  locationId: string;
+  category: string;
+  quantity: number;
+}
+
+/**
  * Collection batch data access contract.
  * Implementations can use temporary storage or DynamoDB.
  */
 export interface CollectionRepository {
-  // Find a collection batch by ID
   getBatch(batchId: string): Promise<CollectionBatch | null>;
 
-  // Create a new collection batch
   createBatch(batch: CollectionBatch): Promise<void>;
 
-  // Update a batch only if its current status matches expectedStatus
   updateBatchStatus(
     batchId: string,
     expectedStatus: CollectionBatchStatus,
     newStatus: CollectionBatchStatus
   ): Promise<CollectionBatch | null>;
 
-  // Assign a volunteer to a batch
   assignVolunteer(
     batchId: string,
     volunteerId: string
   ): Promise<CollectionBatch | null>;
 
-  // Save verification results and update batch status
+  /**
+   * Cancel a CREATED or ASSIGNED batch.
+   *
+   * Implementations must atomically:
+   * - Release all donation claims belonging to this batch.
+   * - Change the batch status to CANCELLED.
+   * - Ensure no partial changes occur.
+   *
+   * Returns null if the batch does not exist or cannot be cancelled.
+   */
+  cancelBatch(
+    batchId: string
+  ): Promise<CollectionBatch | null>;
+
   saveVerification(
     batchId: string,
     expectedStatus: CollectionBatchStatus,
@@ -38,12 +56,23 @@ export interface CollectionRepository {
     newStatus: CollectionBatchStatus
   ): Promise<CollectionBatch | null>;
 
-  // List batches assigned to a volunteer
+  /**
+   * Atomically save collection verification and add usable
+   * quantities to AVAILABLE inventory.
+   */
+  saveVerificationAndIntake(
+    batchId: string,
+    expectedStatus: CollectionBatchStatus,
+    verification: BatchVerification,
+    newStatus: CollectionBatchStatus,
+    inventoryIncrements: InventoryIntakeAllocation[],
+    intakeFingerprint: string
+  ): Promise<CollectionBatch | null>;
+
   getBatchesByVolunteer(
     volunteerId: string
   ): Promise<CollectionBatch[]>;
 
-  // List batches filtered by status
   getBatchesByStatus(
     status: CollectionBatchStatus
   ): Promise<CollectionBatch[]>;
@@ -59,4 +88,6 @@ export interface DonationReader {
   getDonationsByLocation(
     locationId: string
   ): Promise<Donation[]>;
+
+  getPendingDonations(): Promise<Donation[]>;
 }

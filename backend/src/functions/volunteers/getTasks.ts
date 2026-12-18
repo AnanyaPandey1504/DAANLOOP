@@ -4,9 +4,7 @@ import type {
   APIGatewayProxyResult,
 } from "aws-lambda";
 
-import type {
-  CollectionRepository,
-} from "../../repositories/collectionRepository";
+import { createCollectionService } from "../../services/collectionServiceFactory";
 
 import {
   successResponse,
@@ -19,52 +17,42 @@ import {
  *
  * Returns collection tasks assigned to the authenticated volunteer.
  */
-export function createGetTasksHandler(
-  collectionRepository: CollectionRepository
-) {
-  return async function handler(
-    event: APIGatewayProxyEvent
-  ): Promise<APIGatewayProxyResult> {
-    try {
-      const claims =
-        event.requestContext.authorizer?.claims;
+const collectionService = createCollectionService();
 
-      if (!claims) {
-        return unauthorizedResponse(
-          "Authentication is required"
-        );
-      }
+export async function handler(
+  event: APIGatewayProxyEvent
+): Promise<APIGatewayProxyResult> {
+  try {
+    const claims =
+      event.requestContext.authorizer?.claims;
 
-      const volunteerId = claims.sub as string | undefined;
-
-      if (!volunteerId) {
-        return unauthorizedResponse(
-          "Volunteer identity could not be determined"
-        );
-      }
-
-      const batches =
-        await collectionRepository.getBatchesByVolunteer(
-          volunteerId
-        );
-
-      const tasks = batches.map((batch) => ({
-        batchId: batch.batchId,
-        locationId: batch.locationId,
-        donationIds: batch.donationIds,
-        status: batch.status,
-        createdAt: batch.createdAt,
-        updatedAt: batch.updatedAt,
-      }));
-
-      return successResponse(
-        tasks,
-        "Volunteer collection tasks retrieved successfully"
+    if (!claims?.sub) {
+      return unauthorizedResponse(
+        "Authentication is required"
       );
-    } catch (error) {
-      console.error("Get volunteer tasks error:", error);
-
-      return serverErrorResponse();
     }
-  };
+
+    const volunteerId = claims.sub as string;
+
+    const batches =
+      await collectionService.getTasks(volunteerId);
+
+    const tasks = batches.map((batch) => ({
+      batchId: batch.batchId,
+      locationId: batch.locationId,
+      donationIds: batch.donationIds,
+      status: batch.status,
+      createdAt: batch.createdAt,
+      updatedAt: batch.updatedAt,
+    }));
+
+    return successResponse(
+      tasks,
+      "Volunteer collection tasks retrieved successfully"
+    );
+  } catch (error) {
+    console.error("Get volunteer tasks error:", error);
+
+    return serverErrorResponse();
+  }
 }

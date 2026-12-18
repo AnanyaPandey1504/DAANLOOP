@@ -9,6 +9,7 @@ import type {
 import type {
   CollectionRepository,
   DonationReader,
+  InventoryIntakeAllocation,
 } from "../repositories/collectionRepository";
 
 import type {
@@ -23,10 +24,12 @@ export class CollectionService {
     private readonly donationReader: DonationReader
   ) {}
 
-  /**
-   * Create a collection batch from pending donations
-   * belonging to the same location.
-   */
+  async getDonationDetails(
+    donationId: string
+  ): Promise<Donation | null> {
+    return this.donationReader.getDonation(donationId);
+  }
+
   async createBatch(
     input: CreateCollectionBatchInput
   ): Promise<CollectionBatch> {
@@ -46,10 +49,7 @@ export class CollectionService {
         );
       }
 
-      if (
-        donation.status !== "SUBMITTED" &&
-        donation.status !== "PENDING_COLLECTION"
-      ) {
+      if (donation.status !== "PENDING_COLLECTION") {
         throw new Error(
           `Donation ${donationId} is not available for collection`
         );
@@ -58,13 +58,15 @@ export class CollectionService {
       donations.push(donation);
     }
 
+    const now = new Date().toISOString();
+
     const batch: CollectionBatch = {
       batchId: crypto.randomUUID(),
       locationId: input.locationId,
       donationIds: input.donationIds,
       status: "CREATED",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
 
     await this.collectionRepository.createBatch(batch);
@@ -72,9 +74,6 @@ export class CollectionService {
     return batch;
   }
 
-  /**
-   * Assign a volunteer to an existing collection batch.
-   */
   async assignBatch(
     batchId: string,
     input: AssignCollectionBatchInput
@@ -95,8 +94,53 @@ export class CollectionService {
   }
 
   /**
-   * Confirm that a volunteer has collected the donations.
+   * Cancel a collection batch.
+   * Only CREATED and ASSIGNED batches are eligible.
+   * The repository atomically releases donation claims.
    */
+  async cancelBatch(
+    batchId: string
+  ): Promise<CollectionBatch> {
+    const normalizedBatchId = batchId.trim();
+
+    if (!normalizedBatchId) {
+      throw new Error("Batch ID is required");
+    }
+
+    const existingBatch =
+      await this.collectionRepository.getBatch(
+        normalizedBatchId
+      );
+
+    if (!existingBatch) {
+      throw new Error("Collection batch not found");
+    }
+
+    const cancellableStatuses: CollectionBatchStatus[] = [
+      "CREATED",
+      "ASSIGNED",
+    ];
+
+    if (!cancellableStatuses.includes(existingBatch.status)) {
+      throw new Error(
+        `Batch cannot be cancelled in ${existingBatch.status} status`
+      );
+    }
+
+    const cancelledBatch =
+      await this.collectionRepository.cancelBatch(
+        normalizedBatchId
+      );
+
+    if (!cancelledBatch) {
+      throw new Error(
+        "Batch could not be cancelled. Its status may have changed. Please refresh and try again."
+      );
+    }
+
+    return cancelledBatch;
+  }
+
   async collectBatch(
     batchId: string,
     volunteerId: string
@@ -136,9 +180,36 @@ export class CollectionService {
     return updatedBatch;
   }
 
-  /**
-   * Verify the collected items.
-   */
+  async getTasks(
+    volunteerId: string
+  ): Promise<CollectionBatch[]> {
+    return this.collectionRepository.getBatchesByVolunteer(
+      volunteerId
+    );
+  }
+
+  private createVerificationFingerprint(
+    batchId: string,
+    volunteerId: string,
+    input: VerifyBatchInput
+  ): string {
+    const canonicalItems = [...input.items]
+      .map((item) => ({
+        category: item.category.trim(),
+        declaredQuantity: item.declaredQuantity,
+        usableQuantity: item.usableQuantity,
+        rejectedQuantity: item.rejectedQuantity,
+      }))
+      .sort((a, b) => a.category.localeCompare(b.category));
+
+    return JSON.stringify({
+      batchId,
+      volunteerId,
+      items: canonicalItems,
+      discrepancyNotes: input.discrepancyNotes ?? null,
+    });
+  }
+
   async verifyBatch(
     batchId: string,
     volunteerId: string,
@@ -157,7 +228,14 @@ export class CollectionService {
       );
     }
 
-    if (batch.status !== "COLLECTED") {
+    const isFirstVerification = batch.status === "COLLECTED";
+
+    const isVerificationRetry =
+      (batch.status === "VERIFIED" ||
+        batch.status === "PARTIALLY_VERIFIED") &&
+      batch.verification !== undefined;
+
+    if (!isFirstVerification && !isVerificationRetry) {
       throw new Error(
         "Only collected batches can be verified"
       );
@@ -176,7 +254,6 @@ export class CollectionService {
       donations.push(donation);
     }
 
-    // Calculate declared quantities from original donations.
     const declaredByCategory = new Map<string, number>();
 
     for (const donation of donations) {
@@ -191,14 +268,14 @@ export class CollectionService {
       }
     }
 
-    // Validate that verification quantities match declarations.
     const submittedCategories = new Set<string>();
 
     for (const item of input.items) {
-      submittedCategories.add(item.category);
+      const category = item.category.trim();
+      submittedCategories.add(category);
 
       const declared =
-        declaredByCategory.get(item.category);
+        declaredByCategory.get(category);
 
       if (declared === undefined) {
         throw new Error(
@@ -208,7 +285,7 @@ export class CollectionService {
 
       if (item.declaredQuantity !== declared) {
         throw new Error(
-          `Declared quantity mismatch for ${item.category}`
+          `Declared quantity mismatch for ${category}`
         );
       }
 
@@ -217,12 +294,11 @@ export class CollectionService {
         item.declaredQuantity
       ) {
         throw new Error(
-          `Usable and rejected quantities must equal declared quantity for ${item.category}`
+          `Usable and rejected quantities must equal declared quantity for ${category}`
         );
       }
     }
 
-    // Every declared category must be verified.
     for (const category of declaredByCategory.keys()) {
       if (!submittedCategories.has(category)) {
         throw new Error(
@@ -256,12 +332,30 @@ export class CollectionService {
       discrepancyNotes: input.discrepancyNotes,
     };
 
+    const inventoryIncrements: InventoryIntakeAllocation[] =
+      input.items
+        .filter((item) => item.usableQuantity > 0)
+        .map((item) => ({
+          locationId: batch.locationId,
+          category: item.category.trim(),
+          quantity: item.usableQuantity,
+        }));
+
+    const intakeFingerprint =
+      this.createVerificationFingerprint(
+        batchId,
+        volunteerId,
+        input
+      );
+
     const updatedBatch =
-      await this.collectionRepository.saveVerification(
+      await this.collectionRepository.saveVerificationAndIntake(
         batchId,
         "COLLECTED",
         verification,
-        newStatus
+        newStatus,
+        inventoryIncrements,
+        intakeFingerprint
       );
 
     if (!updatedBatch) {
