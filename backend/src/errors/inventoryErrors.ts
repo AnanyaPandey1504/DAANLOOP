@@ -6,7 +6,9 @@ export type InventoryErrorCode =
   | "RESERVATION_CONFLICT"
   | "RESERVATION_TRANSACTION_CONFLICT"
   | "INVENTORY_VERSION_CONFLICT"
-  | "INVENTORY_OPERATION_FAILED";
+  | "INVENTORY_OPERATION_FAILED"
+  | "DELIVERY_TRANSITION_CONFLICT"
+  | "DELIVERY_TRANSITION_TRANSACTION_CONFLICT";
 
 export class InventoryDomainError extends Error {
   readonly code: InventoryErrorCode;
@@ -67,6 +69,28 @@ export class InventoryVersionConflictError extends InventoryDomainError {
     message = "Inventory version conflict. Please refresh and retry."
   ) {
     super(message, "INVENTORY_VERSION_CONFLICT", 409);
+  }
+}
+
+/**
+ * The same delivery transition ID was reused with different input.
+ */
+export class DeliveryTransitionConflictError extends InventoryDomainError {
+  constructor(
+    message = "This delivery transition already exists with different input."
+  ) {
+    super(message, "DELIVERY_TRANSITION_CONFLICT", 409);
+  }
+}
+
+/**
+ * A conditional or transactional inventory transition failed.
+ */
+export class DeliveryTransitionTransactionConflictError extends InventoryDomainError {
+  constructor(
+    message = "Inventory changed during the delivery transition. Please retry."
+  ) {
+    super(message, "DELIVERY_TRANSITION_TRANSACTION_CONFLICT", 409);
   }
 }
 
