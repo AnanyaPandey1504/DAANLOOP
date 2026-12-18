@@ -6,6 +6,7 @@ import {
   ValidationError,
 } from '../shared/errors';
 import type { DeliveriesRepository } from '../modules/deliveries/deliveries.repository';
+import { reportDiscrepancyBodySchema } from '../modules/deliveries/deliveries.schema';
 import { DeliveriesService } from '../modules/deliveries/deliveries.service';
 import type { DeliveryRecord } from '../modules/deliveries/deliveries.types';
 import type { InventoryDeliveryService } from '../modules/deliveries/inventory-delivery.interface';
@@ -152,15 +153,187 @@ describe('DeliveriesService', () => {
 
     await expect(
       service.reportDiscrepancy('ngo-1', 'DEL-1', {
-        reason: 'Over-reported',
-        items: [{ category: 'BLANKETS', receivedQuantity: 99 }],
+        reason: 'Total mismatch',
+        items: [
+          {
+            locationId: 'LOC-01',
+            category: 'BLANKETS',
+            receivedQuantity: 8,
+            missingQuantity: 1,
+          },
+        ],
       })
     ).rejects.toBeInstanceOf(ValidationError);
 
     const discRes = await service.reportDiscrepancy('ngo-1', 'DEL-1', {
       reason: 'Shortage',
-      items: [{ category: 'BLANKETS', receivedQuantity: 8 }],
+      items: [
+        {
+          locationId: 'LOC-01',
+          category: 'BLANKETS',
+          receivedQuantity: 8,
+          missingQuantity: 2,
+        },
+      ],
     });
     expect(discRes.delivery.status).toBe('DISCREPANCY');
+  });
+
+  it('validates multi-location discrepancies, duplicate/missing/unknown allocations, and zero received', async () => {
+    const multiLocDelivery: DeliveryRecord = {
+      ...baseDelivery,
+      status: 'IN_TRANSIT',
+      assignedVolunteerId: 'vol-1',
+      approvedItems: [{ category: 'BLANKETS', quantity: 15 }],
+      reservedAllocations: [
+        { locationId: 'LOC-01', category: 'BLANKETS', quantity: 10 },
+        { locationId: 'LOC-02', category: 'BLANKETS', quantity: 5 },
+      ],
+    };
+
+    const invService: InventoryDeliveryService = {
+      markPickedUp: vi.fn(),
+      markInTransit: vi.fn(),
+      confirmDelivered: vi.fn(),
+      recordDiscrepancy: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const deliveriesRepo = {
+      getDeliveryById: vi.fn().mockResolvedValue(multiLocDelivery),
+      markDiscrepancy: vi
+        .fn()
+        .mockResolvedValue({ ...multiLocDelivery, status: 'DISCREPANCY' }),
+    } as unknown as DeliveriesRepository;
+
+    const service = new DeliveriesService(
+      deliveriesRepo,
+      {} as NgoRequestsRepository,
+      invService
+    );
+
+    // Valid multi-location including zero received / full missing
+    const validRes = await service.reportDiscrepancy('ngo-1', 'DEL-1', {
+      reason: 'One batch lost in transit',
+      items: [
+        {
+          locationId: 'LOC-01',
+          category: 'BLANKETS',
+          receivedQuantity: 10,
+          missingQuantity: 0,
+        },
+        {
+          locationId: 'LOC-02',
+          category: 'BLANKETS',
+          receivedQuantity: 0,
+          missingQuantity: 5,
+        },
+      ],
+    });
+    expect(validRes.delivery.status).toBe('DISCREPANCY');
+    expect(invService.recordDiscrepancy).toHaveBeenCalledWith(
+      multiLocDelivery.reservedAllocations,
+      [
+        {
+          locationId: 'LOC-01',
+          category: 'BLANKETS',
+          expectedQuantity: 10,
+          receivedQuantity: 10,
+          missingQuantity: 0,
+        },
+        {
+          locationId: 'LOC-02',
+          category: 'BLANKETS',
+          expectedQuantity: 5,
+          receivedQuantity: 0,
+          missingQuantity: 5,
+        },
+      ],
+      'DEL-1'
+    );
+
+    // Missing allocation entry
+    await expect(
+      service.reportDiscrepancy('ngo-1', 'DEL-1', {
+        reason: 'Incomplete',
+        items: [
+          {
+            locationId: 'LOC-01',
+            category: 'BLANKETS',
+            receivedQuantity: 8,
+            missingQuantity: 2,
+          },
+        ],
+      })
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // Unknown location/category entry
+    await expect(
+      service.reportDiscrepancy('ngo-1', 'DEL-1', {
+        reason: 'Unknown',
+        items: [
+          {
+            locationId: 'LOC-01',
+            category: 'BLANKETS',
+            receivedQuantity: 10,
+            missingQuantity: 0,
+          },
+          {
+            locationId: 'LOC-99',
+            category: 'BLANKETS',
+            receivedQuantity: 5,
+            missingQuantity: 0,
+          },
+        ],
+      })
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // Duplicate request pair rejected by schema and service
+    expect(
+      reportDiscrepancyBodySchema.safeParse({
+        reason: 'Dup',
+        items: [
+          {
+            locationId: 'LOC-01',
+            category: 'BLANKETS',
+            receivedQuantity: 5,
+            missingQuantity: 5,
+          },
+          {
+            locationId: 'LOC-01',
+            category: 'BLANKETS',
+            receivedQuantity: 5,
+            missingQuantity: 5,
+          },
+        ],
+      }).success
+    ).toBe(false);
+
+    // Duplicate stored reserved allocations rejected
+    const dupStoredRepo = {
+      getDeliveryById: vi.fn().mockResolvedValue({
+        ...multiLocDelivery,
+        reservedAllocations: [
+          { locationId: 'LOC-01', category: 'BLANKETS', quantity: 5 },
+          { locationId: 'LOC-01', category: 'BLANKETS', quantity: 5 },
+        ],
+      }),
+    } as unknown as DeliveriesRepository;
+    await expect(
+      new DeliveriesService(dupStoredRepo, {} as NgoRequestsRepository).reportDiscrepancy(
+        'ngo-1',
+        'DEL-1',
+        {
+          reason: 'Dup stored',
+          items: [
+            {
+              locationId: 'LOC-01',
+              category: 'BLANKETS',
+              receivedQuantity: 5,
+              missingQuantity: 0,
+            },
+          ],
+        }
+      )
+    ).rejects.toBeInstanceOf(ValidationError);
   });
 });

@@ -1,3 +1,7 @@
+import {
+  ConditionalCheckFailedException,
+  TransactionCanceledException,
+} from '@aws-sdk/client-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ConflictError,
@@ -7,7 +11,9 @@ import {
 } from '../shared/errors';
 import { AdminRequestsService } from '../modules/admin-requests/admin-requests.service';
 import { validateAdminApproval } from '../modules/admin-requests/admin-requests.validation';
+import { InventoryReservationAdapter } from '../modules/admin-requests/inventory-reservation.adapter';
 import type { InventoryReservationService } from '../modules/admin-requests/inventory-reservation.interface';
+import type { InventoryService } from '../services/inventoryService';
 import type { NgoRequestsRepository } from '../modules/ngo-requests/ngo-requests.repository';
 import type { NgoRequestRecord } from '../modules/ngo-requests/ngo-requests.types';
 
@@ -180,5 +186,93 @@ describe('Admin Approval & Rejection', () => {
         }
       )
     ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('maps recognized AWS/inventory conflicts to 409 and preserves unexpected errors', async () => {
+    const allocations = [
+      { category: 'SWEATERS', locationId: 'LOC-01', quantity: 10 },
+    ];
+
+    const directCondErr = new ConditionalCheckFailedException({
+      message: 'cond failed',
+      $metadata: {},
+    });
+    const txCondErr = new TransactionCanceledException({
+      message: 'tx canceled',
+      $metadata: {},
+      CancellationReasons: [{ Code: 'ConditionalCheckFailed' }],
+    });
+    const txConflictErr = new TransactionCanceledException({
+      message: 'tx conflict',
+      $metadata: {},
+      CancellationReasons: [{ Code: 'TransactionConflict' }],
+    });
+    const txMixedErr = new TransactionCanceledException({
+      message: 'tx mixed',
+      $metadata: {},
+      CancellationReasons: [
+        { Code: 'None' },
+        { Code: 'ConditionalCheckFailed' },
+      ],
+    });
+    const txThroughputErr = new TransactionCanceledException({
+      message: 'tx throughput',
+      $metadata: {},
+      CancellationReasons: [{ Code: 'ProvisionedThroughputExceeded' }],
+    });
+    const txNoReasonsErr = new TransactionCanceledException({
+      message: 'tx no reasons',
+      $metadata: {},
+    });
+    const unrelatedConflictErr = new Error('DNS conflict in upstream');
+    const networkErr = new Error('Network timeout');
+
+    const mockInventoryService = {
+      reserveStock: vi
+        .fn()
+        .mockRejectedValueOnce(directCondErr)
+        .mockRejectedValueOnce(txCondErr)
+        .mockRejectedValueOnce(txConflictErr)
+        .mockRejectedValueOnce(txMixedErr)
+        .mockRejectedValueOnce(txThroughputErr)
+        .mockRejectedValueOnce(txNoReasonsErr)
+        .mockRejectedValueOnce(new Error('Insufficient available stock'))
+        .mockRejectedValueOnce(new Error('Different allocations for same requestId'))
+        .mockRejectedValueOnce(unrelatedConflictErr)
+        .mockRejectedValueOnce(networkErr),
+    } as unknown as InventoryService;
+
+    const adapter = new InventoryReservationAdapter(mockInventoryService);
+
+    await expect(
+      adapter.reserveStock(allocations, 'REQ-100')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      adapter.reserveStock(allocations, 'REQ-100')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      adapter.reserveStock(allocations, 'REQ-100')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      adapter.reserveStock(allocations, 'REQ-100')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(adapter.reserveStock(allocations, 'REQ-100')).rejects.toBe(
+      txThroughputErr
+    );
+    await expect(adapter.reserveStock(allocations, 'REQ-100')).rejects.toBe(
+      txNoReasonsErr
+    );
+    await expect(
+      adapter.reserveStock(allocations, 'REQ-100')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      adapter.reserveStock(allocations, 'REQ-100')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(adapter.reserveStock(allocations, 'REQ-100')).rejects.toBe(
+      unrelatedConflictErr
+    );
+    await expect(adapter.reserveStock(allocations, 'REQ-100')).rejects.toBe(
+      networkErr
+    );
   });
 });
