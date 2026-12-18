@@ -21,7 +21,7 @@ export function NgoRequestDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+      <div className="rounded-xl border border-frost bg-surface p-8 text-center text-sm text-frost-muted">
         Loading request details...
       </div>
     );
@@ -29,7 +29,7 @@ export function NgoRequestDetailPage() {
 
   if (isError || !request) {
     return (
-      <div className="space-y-4 rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
+      <div className="space-y-4 rounded-xl border border-berry/20 bg-berry-soft p-6 text-sm text-berry">
         <p>
           {error instanceof Error
             ? error.message
@@ -50,10 +50,10 @@ export function NgoRequestDetailPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <p className="text-xs font-semibold uppercase tracking-wider text-frost-muted">
             Stock Request
           </p>
-          <h1 className="mt-1 font-mono text-xl font-bold text-slate-900">
+          <h1 className="mt-1 font-mono text-xl font-bold text-pine">
             {request.requestId}
           </h1>
         </div>
@@ -74,31 +74,31 @@ export function NgoRequestDetailPage() {
       )}
 
       {cancelMutation.isError && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+        <div className="rounded-xl border border-berry/20 bg-berry-soft p-4 text-sm text-berry">
           {cancelMutation.error instanceof Error
             ? cancelMutation.error.message
             : 'Failed to cancel request.'}
         </div>
       )}
 
-      <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="space-y-6 rounded-xl border border-frost bg-surface p-6 shadow-frost">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <p className="text-xs font-medium text-slate-500">Requested At</p>
-            <p className="mt-1 text-sm font-medium text-slate-900">
+            <p className="text-xs font-medium text-frost-muted">Requested At</p>
+            <p className="mt-1 text-sm font-medium text-pine">
               {new Date(request.requestedAt).toLocaleString()}
             </p>
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Priority</p>
-            <p className="mt-1 text-sm font-medium text-slate-900">
+            <p className="text-xs font-medium text-frost-muted">Priority</p>
+            <p className="mt-1 text-sm font-medium text-pine">
               {request.urgent ? 'Urgent' : 'Standard'}
             </p>
           </div>
           {request.cancelledAt && (
             <div>
-              <p className="text-xs font-medium text-slate-500">Cancelled At</p>
-              <p className="mt-1 text-sm font-medium text-slate-900">
+              <p className="text-xs font-medium text-frost-muted">Cancelled At</p>
+              <p className="mt-1 text-sm font-medium text-pine">
                 {new Date(request.cancelledAt).toLocaleString()}
               </p>
             </div>
@@ -106,17 +106,17 @@ export function NgoRequestDetailPage() {
         </div>
 
         <div>
-          <h2 className="text-sm font-semibold text-slate-800">Requested Items</h2>
-          <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
+          <h2 className="text-sm font-semibold text-pine">Requested Items</h2>
+          <ul className="mt-2 divide-y divide-frost rounded-lg border border-frost">
             {request.requestedItems.map((item) => (
               <li
                 key={item.category}
                 className="flex items-center justify-between px-4 py-3 text-sm"
               >
-                <span className="font-medium text-slate-800">
+                <span className="font-medium text-pine">
                   {item.category.replace(/_/g, ' ')}
                 </span>
-                <span className="font-semibold text-slate-900">{item.quantity}</span>
+                <span className="font-semibold text-pine">{item.quantity}</span>
               </li>
             ))}
           </ul>
@@ -124,25 +124,25 @@ export function NgoRequestDetailPage() {
 
         {request.notes && (
           <div>
-            <h2 className="text-sm font-semibold text-slate-800">Notes</h2>
-            <p className="mt-1 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+            <h2 className="text-sm font-semibold text-pine">Notes</h2>
+            <p className="mt-1 rounded-lg bg-snow p-3 text-sm text-pine-body">
               {request.notes}
             </p>
           </div>
         )}
 
         {canCancel && (
-          <div className="border-t border-slate-200 pt-4">
+          <div className="border-t border-frost pt-4">
             {!confirmingCancel ? (
               <Button
                 variant="secondary"
                 onClick={() => setConfirmingCancel(true)}
-                className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                className="border-berry/20 text-berry hover:bg-berry-soft"
               >
                 Cancel Request
               </Button>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-berry/20 bg-berry-soft p-4">
                 <p className="text-sm font-medium text-rose-900">
                   Are you sure you want to cancel this pending request? This cannot be undone.
                 </p>

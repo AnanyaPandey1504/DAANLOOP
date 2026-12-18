@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
+import { useStaffQuery, type StockRow } from '@/features/operations/operations-api';
 import { Button } from '@/components/ui/Button';
 import { useCreateNgoRequest } from '../hooks/useNgoRequests';
 import { createNgoRequestSchema } from '../schemas/ngo-request.schema';
@@ -14,6 +15,8 @@ interface ItemRow {
 export function CreateNgoRequestPage() {
   const navigate = useNavigate();
   const createMutation = useCreateNgoRequest();
+  const inventory = useStaffQuery<Pick<StockRow, 'category' | 'available'>[]>('/ngos/inventory');
+  const available = new Map(inventory.data?.map((row) => [row.category === 'jackets' ? 'WINTER_JACKETS' : row.category.toUpperCase(), row.available]));
 
   const [items, setItems] = useState<ItemRow[]>([
     { category: CLOTHING_CATEGORIES[0], quantity: '10' },
@@ -67,10 +70,10 @@ export function CreateNgoRequestPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Create Stock Request</h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <h1 className="portal-title">Create Stock Request</h1>
+          <p className="mt-1 text-sm text-pine-body">
             Request verified winter clothing inventory for your NGO.
           </p>
         </div>
@@ -83,10 +86,10 @@ export function CreateNgoRequestPage() {
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+        className="space-y-6 rounded-xl border border-frost bg-surface p-6 shadow-frost"
       >
         {(validationError || createMutation.isError) && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+          <div className="rounded-lg border border-berry/20 bg-berry-soft p-3 text-sm text-berry">
             {validationError ??
               (createMutation.error instanceof Error
                 ? createMutation.error.message
@@ -96,7 +99,7 @@ export function CreateNgoRequestPage() {
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <label className="text-sm font-semibold text-slate-800">
+            <label className="text-sm font-semibold text-pine">
               Requested Clothing Items
             </label>
             <Button
@@ -115,28 +118,30 @@ export function CreateNgoRequestPage() {
             {items.map((row, index) => (
               <div
                 key={index}
-                className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3"
+                className="flex flex-wrap items-center gap-3 rounded-lg border border-frost bg-snow p-3"
               >
                 <select
+                  aria-label={'Clothing category for item ' + (index + 1)}
                   value={row.category}
                   onChange={(e) => handleRowChange(index, 'category', e.target.value)}
-                  className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+                  className="min-w-0 flex-1 basis-44 rounded-lg border border-frost bg-surface px-3 py-2 text-sm text-pine focus:border-pine focus:outline-none"
                 >
                   {CLOTHING_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
-                      {cat.replace(/_/g, ' ')}
+                      {cat.replace(/_/g, ' ')}{available.has(cat) ? ' · ' + available.get(cat) + ' available' : ''}
                     </option>
                   ))}
                 </select>
 
                 <input
+                  aria-label={'Quantity for item ' + (index + 1)}
                   type="number"
                   min={1}
                   step={1}
                   value={row.quantity}
                   onChange={(e) => handleRowChange(index, 'quantity', e.target.value)}
                   placeholder="Qty"
-                  className="w-28 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+                  className="w-28 rounded-lg border border-frost bg-surface px-3 py-2 text-sm text-pine focus:border-pine focus:outline-none"
                 />
 
                 {items.length > 1 && (
@@ -144,7 +149,7 @@ export function CreateNgoRequestPage() {
                     type="button"
                     onClick={() => handleRemoveRow(index)}
                     aria-label="Remove item"
-                    className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                    className="rounded-lg p-2 text-frost-muted hover:bg-berry-soft hover:text-berry"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -154,12 +159,12 @@ export function CreateNgoRequestPage() {
           </div>
         </div>
 
-        <label className="flex items-center gap-2.5 text-sm text-slate-700">
+        <label className="flex items-center gap-2.5 text-sm text-pine-body">
           <input
             type="checkbox"
             checked={urgent}
             onChange={(e) => setUrgent(e.target.checked)}
-            className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+            className="h-4 w-4 rounded border-frost text-verified focus:ring-pine"
           />
           <span>Mark as urgent request</span>
         </label>
@@ -167,7 +172,7 @@ export function CreateNgoRequestPage() {
         <div>
           <label
             htmlFor="ngo-request-notes"
-            className="block text-sm font-semibold text-slate-800"
+            className="block text-sm font-semibold text-pine"
           >
             Notes (optional)
           </label>
@@ -178,7 +183,7 @@ export function CreateNgoRequestPage() {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Distribution location, beneficiaries, or special instructions..."
-            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+            className="mt-1.5 w-full rounded-lg border border-frost px-3 py-2 text-sm text-pine focus:border-pine focus:outline-none"
           />
         </div>
 

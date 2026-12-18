@@ -10,8 +10,14 @@ import {
 
 import { dynamoDBDocumentClient } from "../config/dynamodb";
 
+import {
+  InventoryValidationError,
+  InsufficientStockError,
+  ReservationConflictError,
+  ReservationTransactionConflictError,
+} from "../errors/inventoryErrors";
+
 import type {
-  InventoryDynamoDBItem,
   InventoryStatus,
   StockAllocation,
 } from "../types/inventory.types";
@@ -161,15 +167,19 @@ export class DynamoDBInventoryRepository
         case "AVAILABLE":
           summary.available += record.quantity;
           break;
+
         case "RESERVED":
           summary.reserved += record.quantity;
           break;
+
         case "PICKED_UP":
           summary.pickedUp += record.quantity;
           break;
+
         case "IN_TRANSIT":
           summary.inTransit += record.quantity;
           break;
+
         case "DELIVERED":
           summary.delivered += record.quantity;
           break;
@@ -212,7 +222,9 @@ export class DynamoDBInventoryRepository
         })
       );
 
-      return (result.Attributes as InventoryRecord | undefined) ?? null;
+      return (
+        (result.Attributes as InventoryRecord | undefined) ?? null
+      );
     } catch (error) {
       if (isConditionalFailure(error)) {
         return null;
@@ -237,7 +249,9 @@ export class DynamoDBInventoryRepository
       item.GSI1PK !== item.status ||
       item.GSI1SK !== `${item.category}#${item.locationId}`
     ) {
-      throw new Error("Inventory item contains invalid DynamoDB keys.");
+      throw new InventoryValidationError(
+        "Inventory item contains invalid DynamoDB keys."
+      );
     }
 
     await dynamoDBDocumentClient.send(
@@ -259,11 +273,12 @@ export class DynamoDBInventoryRepository
       allocations.length === 0 ||
       allocations.length > MAX_TRANSACTION_ALLOCATIONS
     ) {
-      throw new Error(
+      throw new InventoryValidationError(
         `Reservation must contain between 1 and ${MAX_TRANSACTION_ALLOCATIONS} allocations.`
       );
     }
 
+    // Check whether this request has already been reserved.
     const existing = await this.getReservation(requestId);
 
     if (existing) {
@@ -282,8 +297,11 @@ export class DynamoDBInventoryRepository
         "AVAILABLE"
       );
 
-      if (!available || available.quantity < allocation.quantity) {
-        throw new Error(
+      if (
+        !available ||
+        available.quantity < allocation.quantity
+      ) {
+        throw new InsufficientStockError(
           `Insufficient available stock for ${allocation.category} at ${allocation.locationId}.`
         );
       }
@@ -357,7 +375,7 @@ export class DynamoDBInventoryRepository
       createdAt: new Date().toISOString(),
     };
 
-    // Persistent idempotency marker in the same table.
+    // Store the reservation marker in the same transaction.
     transactionItems.push({
       Put: {
         TableName: TABLE_NAME,
@@ -380,9 +398,15 @@ export class DynamoDBInventoryRepository
 
       return reservation;
     } catch (error) {
-      // A concurrent retry may have created the reservation.
-      const concurrentReservation =
-        await this.getReservation(requestId);
+      // A concurrent retry may have created this reservation.
+      // Attempt to retrieve it without masking the original error.
+      let concurrentReservation: StockReservationRecord | null = null;
+
+      try {
+        concurrentReservation = await this.getReservation(requestId);
+      } catch {
+        // Preserve the original transaction error.
+      }
 
       if (concurrentReservation) {
         return this.validateExistingReservation(
@@ -391,6 +415,14 @@ export class DynamoDBInventoryRepository
         );
       }
 
+      // Convert DynamoDB transaction conflicts into a typed domain error.
+      if (isConditionalFailure(error)) {
+        throw new ReservationTransactionConflictError(
+          "Inventory changed during reservation. Please retry."
+        );
+      }
+
+      // Preserve unexpected DynamoDB errors.
       throw error;
     }
   }
@@ -420,7 +452,7 @@ export class DynamoDBInventoryRepository
     if (
       existing.allocationFingerprint !== allocationFingerprint
     ) {
-      throw new Error(
+      throw new ReservationConflictError(
         "Reservation conflict: this requestId was already used with different allocations."
       );
     }

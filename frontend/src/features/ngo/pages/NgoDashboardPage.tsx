@@ -16,8 +16,8 @@ export function NgoDashboardPage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">NGO Dashboard</h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <h1 className="portal-title">NGO Dashboard</h1>
+          <p className="mt-1 text-sm text-pine-body">
             Submit clothing stock requests and track their approval status.
           </p>
         </div>
@@ -35,73 +35,73 @@ export function NgoDashboardPage() {
       </div>
 
       {isError && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+        <div className="rounded-xl border border-berry/20 bg-berry-soft p-4 text-sm text-berry">
           Failed to load dashboard data: {error instanceof Error ? error.message : 'Unknown error'}
         </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
+        <div className="rounded-xl border border-frost bg-surface p-5 shadow-frost">
+          <div className="flex items-center justify-between text-frost-muted">
             <span className="text-sm font-medium">Total Requests</span>
-            <ListChecks className="h-5 w-5 text-sky-600" />
+            <ListChecks className="h-5 w-5 text-verified" />
           </div>
-          <p className="mt-3 text-3xl font-bold text-slate-900">
+          <p className="mt-3 text-3xl font-bold text-pine">
             {isLoading ? '—' : requests.length}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
+        <div className="rounded-xl border border-frost bg-surface p-5 shadow-frost">
+          <div className="flex items-center justify-between text-frost-muted">
             <span className="text-sm font-medium">Pending Approval</span>
-            <Clock className="h-5 w-5 text-amber-600" />
+            <Clock className="h-5 w-5 text-brass" />
           </div>
-          <p className="mt-3 text-3xl font-bold text-slate-900">
+          <p className="mt-3 text-3xl font-bold text-pine">
             {isLoading ? '—' : pendingCount}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
+        <div className="rounded-xl border border-frost bg-surface p-5 shadow-frost">
+          <div className="flex items-center justify-between text-frost-muted">
             <span className="text-sm font-medium">Cancelled</span>
-            <XCircle className="h-5 w-5 text-slate-500" />
+            <XCircle className="h-5 w-5 text-frost-muted" />
           </div>
-          <p className="mt-3 text-3xl font-bold text-slate-900">
+          <p className="mt-3 text-3xl font-bold text-pine">
             {isLoading ? '—' : cancelledCount}
           </p>
         </div>
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-900">Recent Requests</h2>
+      <section className="rounded-xl border border-frost bg-surface shadow-frost">
+        <div className="flex items-center justify-between border-b border-frost px-5 py-4">
+          <h2 className="text-base font-semibold text-pine">Recent Requests</h2>
           <Link
             to="/ngo/requests"
-            className="inline-flex items-center gap-1 text-sm font-medium text-sky-700 hover:text-sky-800"
+            className="inline-flex items-center gap-1 text-sm font-medium text-verified hover:text-pine"
           >
             View all <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
 
         {isLoading ? (
-          <div className="p-6 text-sm text-slate-500">Loading recent requests...</div>
+          <div className="p-6 text-sm text-frost-muted">Loading recent requests...</div>
         ) : recent.length === 0 ? (
-          <div className="p-6 text-center text-sm text-slate-500">
+          <div className="p-6 text-center text-sm text-frost-muted">
             No stock requests yet. Create your first request to get started.
           </div>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-frost">
             {recent.map((req) => (
               <li key={req.requestId}>
                 <Link
                   to={`/ngo/requests/${req.requestId}`}
-                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-slate-50"
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-snow"
                 >
                   <div>
-                    <p className="font-mono text-sm font-semibold text-slate-900">
+                    <p className="font-mono text-sm font-semibold text-pine">
                       {req.requestId}
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-500">
+                    <p className="mt-0.5 text-xs text-frost-muted">
                       {req.requestedItems.length} item(s) ·{' '}
                       {new Date(req.requestedAt).toLocaleString()}
                     </p>

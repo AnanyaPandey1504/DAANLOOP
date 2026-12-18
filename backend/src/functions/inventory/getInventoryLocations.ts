@@ -10,7 +10,7 @@ import {
   successResponse,
   unauthorizedResponse,
   forbiddenResponse,
-  serverErrorResponse,
+  errorResponseFromError,
 } from "../../utils/apiResponse";
 
 /**
@@ -82,9 +82,7 @@ export function createGetInventoryLocationsHandler(
     } catch (error) {
       console.error("Get inventory locations error:", error);
 
-      return serverErrorResponse(
-        "Failed to retrieve inventory locations"
-      );
+      return errorResponseFromError(error);
     }
   };
 }

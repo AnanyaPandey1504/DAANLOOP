@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { listDropPoints } from '@/features/donor/donation-api';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, Building2, Check, Heart, LockKeyhole, MapPin, PackageCheck, QrCode, ShieldCheck, Snowflake, Truck, Users } from 'lucide-react';
 import { DROP_LOCATIONS } from '@/lib/constants';
@@ -13,6 +15,12 @@ const steps = [
   { character: 'children' as const, icon: Heart, title: 'Your kindness goes further.', text: 'Partner NGOs receive verified clothing to share with the people who need it. Follow your drop along the way.', label: 'Warmth finds a home' },
 ];
 export function LandingPage() {
+  const locations = useQuery({
+    queryKey: ['drop-points'],
+    queryFn: ({ signal }) => listDropPoints(signal),
+    retry: false,
+    refetchOnMount: 'always',
+  });
   return <div className="winter-page">
     <WinterHero />
     <div className="trust-ribbon"><span><MapPin /> 3 campus drop points</span><i /><span><ShieldCheck /> Every garment checked</span><i /><span><LockKeyhole /> Always anonymous</span><i /><span><Truck /> Delivered through partner NGOs</span></div>
@@ -27,7 +35,7 @@ export function LandingPage() {
     </section>
     <section id="drop-points" className="locations-section"><div className="winter-section">
       <div className="section-heading heading-row"><div><span className="eyebrow">SOMEWHERE CLOSE TO YOU</span><h2>Your next stop.<br /><em>Someone’s warmer start.</em></h2></div><p>Find your nearest campus bin.<br />Drop in a little kindness on your way.</p></div>
-      <div className="locations-grid">{DROP_LOCATIONS.map((loc, i) => <article className="location-card" key={loc.locationId}><div className={`location-art location-art-${i}`} aria-hidden="true"><WinterElement character={(["cottage", "village", "family"] as const)[i]} className="drop-point-character" /><span className="little-snow" /><span className="location-index">0{i + 1}</span><Snowflake className="location-snowflake" size={22} strokeWidth={1} /></div><div className="location-info"><div className="location-meta"><span>CAMPUS DROP POINT</span><span className="active-dot">{loc.active ? 'Active' : 'Inactive'}</span></div><h3>{loc.locationName}</h3><p><MapPin size={14} /> {loc.landmark}</p><Link to={`/donate/${loc.qrReference}`}>Donate at this point <ArrowUpRight size={17} /></Link></div></article>)}</div>
+      <div className="locations-grid">{DROP_LOCATIONS.map((loc, i) => { const active = locations.data?.some((row) => row.locationId === loc.locationId); return <article className="location-card" key={loc.locationId}><div className={`location-art location-art-${i}`} aria-hidden="true"><WinterElement character={(["cottage", "village", "family"] as const)[i]} className="drop-point-character" /><span className="little-snow" /><span className="location-index">0{i + 1}</span><Snowflake className="location-snowflake" size={22} strokeWidth={1} /></div><div className="location-info"><div className="location-meta"><span>CAMPUS DROP POINT</span><span className="active-dot">{active === undefined ? loc.locationId : active ? 'Active' : 'Paused'}</span></div><h3>{loc.locationName}</h3><p><MapPin size={14} /> {loc.landmark}</p>{active === false ? <p>Donations paused</p> : <Link to={`/donate/${loc.qrReference}`}>Donate at this point <ArrowUpRight size={17} /></Link>}</div></article>; })}</div>
       <p className="location-note"><QrCode size={16} /> At the bin already? Scan the QR tag to open your donation form.</p>
     </div></section>
     <section id="track" className="winter-section tracking-section"><QuickTrackCard /></section>
