@@ -3,6 +3,10 @@ import type {
   APIGatewayProxyResult,
 } from "aws-lambda";
 
+import {
+  InventoryDomainError,
+} from "../errors/inventoryErrors";
+
 /**
  * Standard success response.
  */
@@ -41,6 +45,33 @@ export function errorResponse(
       message,
     }),
   };
+}
+
+/**
+ * Convert domain errors into consistent API responses.
+ *
+ * Known domain errors retain their status code and error code.
+ * Unknown errors return a generic 500 response.
+ */
+export function errorResponseFromError(
+  error: unknown
+): APIGatewayProxyResult {
+  if (error instanceof InventoryDomainError) {
+    return {
+      statusCode: error.statusCode,
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        success: false,
+        code: error.code,
+        message: error.message,
+      }),
+    };
+  }
+
+  // Do not expose internal infrastructure details to API clients.
+  return serverErrorResponse();
 }
 
 /**

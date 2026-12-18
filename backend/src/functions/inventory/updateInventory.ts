@@ -15,7 +15,7 @@ import {
   errorResponse,
   unauthorizedResponse,
   forbiddenResponse,
-  serverErrorResponse,
+  errorResponseFromError,
 } from "../../utils/apiResponse";
 
 /**
@@ -91,7 +91,12 @@ export function createUpdateInventoryHandler(
       const expectedVersionValue =
         event.queryStringParameters?.expectedVersion;
 
-      if (!category || !locationId || !status || !expectedVersionValue) {
+      if (
+        !category ||
+        !locationId ||
+        !status ||
+        !expectedVersionValue
+      ) {
         return errorResponse(
           "Category, locationId, status and expectedVersion are required",
           400
@@ -104,10 +109,17 @@ export function createUpdateInventoryHandler(
         "PICKED_UP",
         "IN_TRANSIT",
         "DELIVERED",
-      ];
+      ] as const;
 
-      if (!allowedStatuses.includes(status)) {
-        return errorResponse("Invalid inventory status", 400);
+      if (
+        !allowedStatuses.includes(
+          status as (typeof allowedStatuses)[number]
+        )
+      ) {
+        return errorResponse(
+          "Invalid inventory status",
+          400
+        );
       }
 
       const expectedVersion = Number(expectedVersionValue);
@@ -116,11 +128,17 @@ export function createUpdateInventoryHandler(
         !Number.isSafeInteger(expectedVersion) ||
         expectedVersion < 1
       ) {
-        return errorResponse("Invalid expectedVersion", 400);
+        return errorResponse(
+          "Invalid expectedVersion",
+          400
+        );
       }
 
       if (!event.body) {
-        return errorResponse("Request body is required", 400);
+        return errorResponse(
+          "Request body is required",
+          400
+        );
       }
 
       let requestBody: unknown;
@@ -128,7 +146,10 @@ export function createUpdateInventoryHandler(
       try {
         requestBody = JSON.parse(event.body);
       } catch {
-        return errorResponse("Invalid JSON request body", 400);
+        return errorResponse(
+          "Invalid JSON request body",
+          400
+        );
       }
 
       const validation =
@@ -147,12 +168,7 @@ export function createUpdateInventoryHandler(
         await inventoryService.updateInventory(
           locationId,
           category,
-          status as
-            | "AVAILABLE"
-            | "RESERVED"
-            | "PICKED_UP"
-            | "IN_TRANSIT"
-            | "DELIVERED",
+          status as (typeof allowedStatuses)[number],
           validation.data,
           expectedVersion
         );
@@ -162,24 +178,9 @@ export function createUpdateInventoryHandler(
         "Inventory updated successfully"
       );
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Unexpected error";
-
-      if (message.toLowerCase().includes("not found")) {
-        return errorResponse(message, 404);
-      }
-
-      if (message.toLowerCase().includes("version conflict")) {
-        return errorResponse(message, 409);
-      }
-
       console.error("Update inventory error:", error);
 
-      return serverErrorResponse(
-        "Failed to update inventory"
-      );
+      return errorResponseFromError(error);
     }
   };
 }

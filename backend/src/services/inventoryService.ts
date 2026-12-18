@@ -16,6 +16,12 @@ import type {
   StockAllocation,
 } from "../types/inventory.types";
 
+import {
+  InventoryNotFoundError,
+  InventoryValidationError,
+  InventoryVersionConflictError,
+} from "../errors/inventoryErrors";
+
 export class InventoryService {
   constructor(
     private readonly inventoryRepository: InventoryRepository
@@ -45,7 +51,7 @@ export class InventoryService {
     );
 
     if (!item) {
-      throw new Error("Inventory item not found");
+      throw new InventoryNotFoundError();
     }
 
     return item;
@@ -88,14 +94,18 @@ export class InventoryService {
       !Number.isSafeInteger(expectedVersion) ||
       expectedVersion < 1
     ) {
-      throw new Error("Invalid inventory version");
+      throw new InventoryValidationError(
+        "Invalid inventory version"
+      );
     }
 
     if (
       !Number.isSafeInteger(input.quantity) ||
       input.quantity < 0
     ) {
-      throw new Error("Inventory quantity must be a non-negative integer");
+      throw new InventoryValidationError(
+        "Inventory quantity must be a non-negative integer"
+      );
     }
 
     const existingItem =
@@ -106,13 +116,11 @@ export class InventoryService {
       );
 
     if (!existingItem) {
-      throw new Error("Inventory item not found");
+      throw new InventoryNotFoundError();
     }
 
     if (existingItem.version !== expectedVersion) {
-      throw new Error(
-        "Inventory version conflict. Please refresh and retry."
-      );
+      throw new InventoryVersionConflictError();
     }
 
     const updatedItem =
@@ -125,7 +133,7 @@ export class InventoryService {
       );
 
     if (!updatedItem) {
-      throw new Error(
+      throw new InventoryVersionConflictError(
         "Inventory update failed. The record may have changed. Please refresh and retry."
       );
     }
@@ -138,23 +146,38 @@ export class InventoryService {
    *
    * Identical retries return the original allocations.
    * Reusing a requestId with different allocations must fail.
+   *
+   * Repository-level typed errors are propagated directly.
    */
   async reserveStock(
     allocations: StockAllocation[],
     requestId: string
   ): Promise<StockAllocation[]> {
-    if (!requestId || !requestId.trim()) {
-      throw new Error("Request ID is required");
+    const normalizedRequestId =
+      typeof requestId === "string" ? requestId.trim() : "";
+
+    if (!normalizedRequestId) {
+      throw new InventoryValidationError(
+        "Request ID is required"
+      );
     }
 
     if (!Array.isArray(allocations) || allocations.length === 0) {
-      throw new Error("At least one stock allocation is required");
+      throw new InventoryValidationError(
+        "At least one stock allocation is required"
+      );
     }
 
     // Validate and normalize allocations.
     const allocationMap = new Map<string, StockAllocation>();
 
     for (const allocation of allocations) {
+      if (!allocation || typeof allocation !== "object") {
+        throw new InventoryValidationError(
+          "Each allocation must be a valid object"
+        );
+      }
+
       const { category, locationId, quantity } = allocation;
 
       if (
@@ -163,7 +186,7 @@ export class InventoryService {
         typeof locationId !== "string" ||
         !locationId.trim()
       ) {
-        throw new Error(
+        throw new InventoryValidationError(
           "Each allocation must contain a valid category and locationId"
         );
       }
@@ -172,7 +195,7 @@ export class InventoryService {
         !Number.isSafeInteger(quantity) ||
         quantity <= 0
       ) {
-        throw new Error(
+        throw new InventoryValidationError(
           "Allocation quantity must be a positive safe integer"
         );
       }
@@ -191,7 +214,9 @@ export class InventoryService {
         const combinedQuantity = existing.quantity + quantity;
 
         if (!Number.isSafeInteger(combinedQuantity)) {
-          throw new Error("Combined allocation quantity is too large");
+          throw new InventoryValidationError(
+            "Combined allocation quantity is too large"
+          );
         }
 
         existing.quantity = combinedQuantity;
@@ -204,7 +229,8 @@ export class InventoryService {
       }
     }
 
-    // Sort to ensure the same allocations produce the same fingerprint.
+    // Sort to ensure identical allocations produce
+    // the same fingerprint.
     const normalizedAllocations = Array.from(
       allocationMap.values()
     ).sort((a, b) => {
@@ -220,10 +246,12 @@ export class InventoryService {
       normalizedAllocations
     );
 
+    // Repository handles reservation conflicts and throws
+    // typed domain errors. Unexpected errors propagate unchanged.
     const reservation =
       await this.inventoryRepository.reserveStock(
         normalizedAllocations,
-        requestId.trim(),
+        normalizedRequestId,
         allocationFingerprint
       );
 

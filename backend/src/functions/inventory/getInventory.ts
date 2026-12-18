@@ -15,7 +15,7 @@ import {
   errorResponse,
   unauthorizedResponse,
   forbiddenResponse,
-  serverErrorResponse,
+  errorResponseFromError,
 } from "../../utils/apiResponse";
 
 /**
@@ -107,9 +107,7 @@ export function createGetInventoryHandler(
     } catch (error) {
       console.error("Get inventory error:", error);
 
-      return serverErrorResponse(
-        "Failed to retrieve inventory"
-      );
+      return errorResponseFromError(error);
     }
   };
 }
