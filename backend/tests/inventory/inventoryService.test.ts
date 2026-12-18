@@ -9,6 +9,7 @@ import {
 
 import { InventoryService } from "../../src/services/inventoryService";
 import type { InventoryRepository } from "../../src/repositories/inventoryRepository";
+
 import {
   InventoryNotFoundError,
   InventoryValidationError,
@@ -23,6 +24,8 @@ describe("InventoryService", () => {
     updateInventory: vi.fn(),
     createInventoryItem: vi.fn(),
     reserveStock: vi.fn(),
+    transitionInventory: vi.fn(),
+    recordDeliveryDiscrepancy: vi.fn(),
   };
 
   const inventoryService = new InventoryService(
@@ -505,6 +508,148 @@ describe("InventoryService", () => {
             },
           ],
           "REQ-007"
+        )
+      ).rejects.toBe(error);
+    });
+  });
+
+  describe("delivery transitions", () => {
+    const allocations = [
+      {
+        locationId: "LOC-01",
+        category: "Blankets",
+        quantity: 10,
+      },
+      {
+        locationId: "LOC-02",
+        category: "Clothes",
+        quantity: 5,
+      },
+    ];
+
+    it("marks allocated stock as picked up", async () => {
+      repository.transitionInventory.mockResolvedValue(undefined);
+
+      await inventoryService.markPickedUp(
+        allocations,
+        "DEL-001"
+      );
+
+      expect(repository.transitionInventory).toHaveBeenCalledWith(
+        allocations,
+        "DEL-001",
+        "PICKED_UP"
+      );
+    });
+
+    it("marks picked-up stock as in transit", async () => {
+      repository.transitionInventory.mockResolvedValue(undefined);
+
+      await inventoryService.markInTransit(
+        allocations,
+        "DEL-001"
+      );
+
+      expect(repository.transitionInventory).toHaveBeenCalledWith(
+        allocations,
+        "DEL-001",
+        "IN_TRANSIT"
+      );
+    });
+
+    it("confirms delivered stock", async () => {
+      repository.transitionInventory.mockResolvedValue(undefined);
+
+      await inventoryService.confirmDelivered(
+        allocations,
+        "DEL-001"
+      );
+
+      expect(repository.transitionInventory).toHaveBeenCalledWith(
+        allocations,
+        "DEL-001",
+        "DELIVERED"
+      );
+    });
+
+    it("records delivery discrepancies", async () => {
+      repository.recordDeliveryDiscrepancy.mockResolvedValue(
+        undefined
+      );
+
+      const discrepancyItems = [
+        {
+          locationId: "LOC-01",
+          category: "Blankets",
+          expectedQuantity: 10,
+          receivedQuantity: 8,
+          missingQuantity: 2,
+          notes: "Two blankets missing",
+        },
+        {
+          locationId: "LOC-02",
+          category: "Clothes",
+          expectedQuantity: 5,
+          receivedQuantity: 5,
+          missingQuantity: 0,
+        },
+      ];
+
+      await inventoryService.recordDiscrepancy(
+        allocations,
+        discrepancyItems,
+        "DEL-001"
+      );
+
+      expect(
+        repository.recordDeliveryDiscrepancy
+      ).toHaveBeenCalledWith(
+        allocations,
+        discrepancyItems,
+        "DEL-001"
+      );
+    });
+
+    it("propagates repository transition errors", async () => {
+      const error = new Error("Delivery transition failed");
+
+      repository.transitionInventory.mockRejectedValue(error);
+
+      await expect(
+        inventoryService.markPickedUp(
+          allocations,
+          "DEL-002"
+        )
+      ).rejects.toBe(error);
+    });
+
+    it("propagates repository discrepancy errors", async () => {
+      const error = new Error("Discrepancy recording failed");
+
+      repository.recordDeliveryDiscrepancy.mockRejectedValue(
+        error
+      );
+
+      await expect(
+        inventoryService.recordDiscrepancy(
+          allocations,
+          [
+            {
+              locationId: "LOC-01",
+              category: "Blankets",
+              expectedQuantity: 10,
+              receivedQuantity: 8,
+              missingQuantity: 2,
+            },
+            {
+              locationId: "LOC-02",
+              category: "Clothes",
+              expectedQuantity: 5,
+              receivedQuantity: 5,
+              missingQuantity: 0,
+            },
+          ],
+          "DEL-003"
         )
       ).rejects.toBe(error);
     });
