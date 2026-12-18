@@ -3,6 +3,7 @@ import { buildAuditLogItem } from '../../shared/audit';
 import {
   ConflictError,
   ForbiddenError,
+  InternalError,
   NotFoundError,
   ValidationError,
 } from '../../shared/errors';
@@ -188,6 +189,15 @@ export class DeliveriesService {
       throw new ConflictError('Only ASSIGNED deliveries can be picked up');
     }
 
+    if (!this.inventoryDeliveryService) {
+      throw new InternalError('Inventory delivery service is not configured');
+    }
+
+    await this.inventoryDeliveryService.markPickedUp(
+      existing.reservedAllocations,
+      deliveryId
+    );
+
     const now = new Date().toISOString();
     const updated = await this.deliveriesRepository.markPickedUp(
       deliveryId,
@@ -195,25 +205,16 @@ export class DeliveriesService {
       now
     );
 
-    let inventorySyncPending = true;
-    if (this.inventoryDeliveryService) {
-      await this.inventoryDeliveryService.markPickedUp(
-        updated.reservedAllocations,
-        deliveryId
-      );
-      inventorySyncPending = false;
-    }
-
     const auditLog = buildAuditLogItem({
       entityType: 'DELIVERY',
       entityId: deliveryId,
       action: 'DELIVERY_PICKED_UP',
       actorId: volunteerId,
       actorRole: 'VOLUNTEER',
-      metadata: { inventorySyncPending },
+      metadata: { inventorySyncPending: false },
     });
 
-    return { delivery: updated, auditLog, inventorySyncPending };
+    return { delivery: updated, auditLog, inventorySyncPending: false };
   }
 
   async dispatchDelivery(
@@ -231,6 +232,15 @@ export class DeliveriesService {
       throw new ConflictError('Only PICKED_UP deliveries can be dispatched');
     }
 
+    if (!this.inventoryDeliveryService) {
+      throw new InternalError('Inventory delivery service is not configured');
+    }
+
+    await this.inventoryDeliveryService.markInTransit(
+      existing.reservedAllocations,
+      deliveryId
+    );
+
     const now = new Date().toISOString();
     const updated = await this.deliveriesRepository.markInTransit(
       deliveryId,
@@ -238,25 +248,16 @@ export class DeliveriesService {
       now
     );
 
-    let inventorySyncPending = true;
-    if (this.inventoryDeliveryService) {
-      await this.inventoryDeliveryService.markInTransit(
-        updated.reservedAllocations,
-        deliveryId
-      );
-      inventorySyncPending = false;
-    }
-
     const auditLog = buildAuditLogItem({
       entityType: 'DELIVERY',
       entityId: deliveryId,
       action: 'DELIVERY_DISPATCHED',
       actorId: volunteerId,
       actorRole: 'VOLUNTEER',
-      metadata: { inventorySyncPending },
+      metadata: { inventorySyncPending: false },
     });
 
-    return { delivery: updated, auditLog, inventorySyncPending };
+    return { delivery: updated, auditLog, inventorySyncPending: false };
   }
 
   async listNgoDeliveries(
@@ -302,6 +303,15 @@ export class DeliveriesService {
       throw new ConflictError('Only IN_TRANSIT deliveries can be confirmed');
     }
 
+    if (!this.inventoryDeliveryService) {
+      throw new InternalError('Inventory delivery service is not configured');
+    }
+
+    await this.inventoryDeliveryService.confirmDelivered(
+      existing.reservedAllocations,
+      deliveryId
+    );
+
     const now = new Date().toISOString();
     const updated = await this.deliveriesRepository.markDelivered(
       deliveryId,
@@ -309,25 +319,16 @@ export class DeliveriesService {
       now
     );
 
-    let inventorySyncPending = true;
-    if (this.inventoryDeliveryService) {
-      await this.inventoryDeliveryService.confirmDelivered(
-        updated.reservedAllocations,
-        deliveryId
-      );
-      inventorySyncPending = false;
-    }
-
     const auditLog = buildAuditLogItem({
       entityType: 'DELIVERY',
       entityId: deliveryId,
       action: 'DELIVERY_CONFIRMED',
       actorId: ngoId,
       actorRole: 'NGO',
-      metadata: { inventorySyncPending },
+      metadata: { inventorySyncPending: false },
     });
 
-    return { delivery: updated, auditLog, inventorySyncPending };
+    return { delivery: updated, auditLog, inventorySyncPending: false };
   }
 
   async reportDiscrepancy(
@@ -394,6 +395,16 @@ export class DeliveriesService {
       );
     }
 
+    if (!this.inventoryDeliveryService) {
+      throw new InternalError('Inventory delivery service is not configured');
+    }
+
+    await this.inventoryDeliveryService.recordDiscrepancy(
+      existing.reservedAllocations,
+      discrepancyItems,
+      deliveryId
+    );
+
     const now = new Date().toISOString();
     const updated = await this.deliveriesRepository.markDiscrepancy(
       deliveryId,
@@ -407,25 +418,15 @@ export class DeliveriesService {
       now
     );
 
-    let inventorySyncPending = true;
-    if (this.inventoryDeliveryService) {
-      await this.inventoryDeliveryService.recordDiscrepancy(
-        updated.reservedAllocations,
-        discrepancyItems,
-        deliveryId
-      );
-      inventorySyncPending = false;
-    }
-
     const auditLog = buildAuditLogItem({
       entityType: 'DELIVERY',
       entityId: deliveryId,
       action: 'DELIVERY_DISCREPANCY_REPORTED',
       actorId: ngoId,
       actorRole: 'NGO',
-      metadata: { reason: body.reason, inventorySyncPending },
+      metadata: { reason: body.reason, inventorySyncPending: false },
     });
 
-    return { delivery: updated, auditLog, inventorySyncPending };
+    return { delivery: updated, auditLog, inventorySyncPending: false };
   }
 }
