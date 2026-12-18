@@ -1,6 +1,12 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { LandingPage } from '@/features/landing/LandingPage';
 import { PortalPlaceholder } from '@/components/shared/PortalPlaceholder';
+import { LoginPage } from '@/features/auth/LoginPage';
+import { NgoLayout } from '@/features/ngo/components/NgoLayout';
+import { CreateNgoRequestPage } from '@/features/ngo/pages/CreateNgoRequestPage';
+import { NgoDashboardPage } from '@/features/ngo/pages/NgoDashboardPage';
+import { NgoRequestDetailPage } from '@/features/ngo/pages/NgoRequestDetailPage';
+import { NgoRequestsListPage } from '@/features/ngo/pages/NgoRequestsListPage';
 import { RoleGuard } from './guards';
 
 export const router = createBrowserRouter([
@@ -19,12 +25,7 @@ export const router = createBrowserRouter([
   },
   {
     path: '/login',
-    element: (
-      <PortalPlaceholder
-        title="Staff & NGO Sign In"
-        description="Amazon Cognito authentication for Volunteers, Partner NGOs, and Campus Administrators."
-      />
-    ),
+    element: <LoginPage />,
   },
   {
     path: '/unauthorized',
@@ -47,15 +48,18 @@ export const router = createBrowserRouter([
     ),
   },
   {
-    path: '/ngo/*',
+    path: '/ngo',
     element: (
       <RoleGuard allowed={['NGO', 'ADMIN']}>
-        <PortalPlaceholder
-          title="NGO Portal"
-          description="Verified available stock, clothing requests, and delivery receipt confirmation."
-        />
+        <NgoLayout />
       </RoleGuard>
     ),
+    children: [
+      { index: true, element: <NgoDashboardPage /> },
+      { path: 'requests', element: <NgoRequestsListPage /> },
+      { path: 'requests/new', element: <CreateNgoRequestPage /> },
+      { path: 'requests/:id', element: <NgoRequestDetailPage /> },
+    ],
   },
   {
     path: '/admin/*',

@@ -2,18 +2,25 @@
   "name": "@daanloop/backend",
   "version": "0.1.0",
   "private": true,
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1192.0",
     "@aws-sdk/client-eventbridge": "^3.1192.0",
+    "@aws-sdk/client-sqs": "^3.1192.0",
     "@aws-sdk/lib-dynamodb": "^3.1192.0",
-    "zod": "^4.6.7"
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.165",
     "@types/node": "^26.6.12",
+    "typescript": "^5.9.3",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
 }
