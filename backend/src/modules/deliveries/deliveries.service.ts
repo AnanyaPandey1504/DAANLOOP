@@ -1,5 +1,9 @@
 import { randomUUID } from 'crypto';
-import { buildAuditLogItem } from '../../shared/audit';
+import {
+  buildAuditLogItem,
+  writeAuditLogSafely,
+  type AuditLogsRepository,
+} from '../../shared/audit';
 import {
   ConflictError,
   ForbiddenError,
@@ -7,6 +11,10 @@ import {
   NotFoundError,
   ValidationError,
 } from '../../shared/errors';
+import {
+  publishDomainEventSafely,
+  type EventPublisher,
+} from '../../shared/event-publisher';
 import type { NgoRequestsRepository } from '../ngo-requests/ngo-requests.repository';
 import type { ListDeliveriesQuery, ReportDiscrepancyBody } from './deliveries.schema';
 import type { DeliveriesRepository } from './deliveries.repository';
@@ -38,7 +46,9 @@ export class DeliveriesService {
   constructor(
     private readonly deliveriesRepository: DeliveriesRepository,
     private readonly ngoRequestsRepository: NgoRequestsRepository,
-    private readonly inventoryDeliveryService?: InventoryDeliveryService
+    private readonly inventoryDeliveryService?: InventoryDeliveryService,
+    private readonly eventPublisher?: EventPublisher,
+    private readonly auditLogsRepository?: AuditLogsRepository
   ) {}
 
   async createDelivery(
@@ -138,6 +148,12 @@ export class DeliveriesService {
       now
     );
 
+    await publishDomainEventSafely(this.eventPublisher, {
+      detailType: 'DELIVERY_ASSIGNED',
+      entityId: deliveryId,
+      occurredAt: now,
+    });
+
     const auditLog = buildAuditLogItem({
       entityType: 'DELIVERY',
       entityId: deliveryId,
@@ -205,6 +221,12 @@ export class DeliveriesService {
       now
     );
 
+    await publishDomainEventSafely(this.eventPublisher, {
+      detailType: 'DELIVERY_PICKED_UP',
+      entityId: deliveryId,
+      occurredAt: now,
+    });
+
     const auditLog = buildAuditLogItem({
       entityType: 'DELIVERY',
       entityId: deliveryId,
@@ -213,6 +235,8 @@ export class DeliveriesService {
       actorRole: 'VOLUNTEER',
       metadata: { inventorySyncPending: false },
     });
+
+    await writeAuditLogSafely(this.auditLogsRepository, auditLog);
 
     return { delivery: updated, auditLog, inventorySyncPending: false };
   }
@@ -248,6 +272,12 @@ export class DeliveriesService {
       now
     );
 
+    await publishDomainEventSafely(this.eventPublisher, {
+      detailType: 'DELIVERY_DISPATCHED',
+      entityId: deliveryId,
+      occurredAt: now,
+    });
+
     const auditLog = buildAuditLogItem({
       entityType: 'DELIVERY',
       entityId: deliveryId,
@@ -256,6 +286,8 @@ export class DeliveriesService {
       actorRole: 'VOLUNTEER',
       metadata: { inventorySyncPending: false },
     });
+
+    await writeAuditLogSafely(this.auditLogsRepository, auditLog);
 
     return { delivery: updated, auditLog, inventorySyncPending: false };
   }
@@ -319,6 +351,12 @@ export class DeliveriesService {
       now
     );
 
+    await publishDomainEventSafely(this.eventPublisher, {
+      detailType: 'DELIVERY_CONFIRMED',
+      entityId: deliveryId,
+      occurredAt: now,
+    });
+
     const auditLog = buildAuditLogItem({
       entityType: 'DELIVERY',
       entityId: deliveryId,
@@ -327,6 +365,8 @@ export class DeliveriesService {
       actorRole: 'NGO',
       metadata: { inventorySyncPending: false },
     });
+
+    await writeAuditLogSafely(this.auditLogsRepository, auditLog);
 
     return { delivery: updated, auditLog, inventorySyncPending: false };
   }
@@ -418,6 +458,12 @@ export class DeliveriesService {
       now
     );
 
+    await publishDomainEventSafely(this.eventPublisher, {
+      detailType: 'DELIVERY_DISCREPANCY_REPORTED',
+      entityId: deliveryId,
+      occurredAt: now,
+    });
+
     const auditLog = buildAuditLogItem({
       entityType: 'DELIVERY',
       entityId: deliveryId,
@@ -426,6 +472,8 @@ export class DeliveriesService {
       actorRole: 'NGO',
       metadata: { reason: body.reason, inventorySyncPending: false },
     });
+
+    await writeAuditLogSafely(this.auditLogsRepository, auditLog);
 
     return { delivery: updated, auditLog, inventorySyncPending: false };
   }

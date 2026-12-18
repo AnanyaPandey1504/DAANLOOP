@@ -1,5 +1,7 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { requireRole } from '../../shared/auth';
+import { DynamoDBAuditLogsRepository } from '../../shared/audit';
+import { EventBridgePublisher } from '../../shared/event-publisher';
 import { errorResponse, successResponse } from '../../shared/response';
 import { validateWithSchema } from '../../shared/validation';
 import { DynamoDBInventoryRepository } from '../../repositories/dynamodbInventoryRepository';
@@ -12,7 +14,9 @@ import { DeliveriesService } from '../../modules/deliveries/deliveries.service';
 const deliveriesService = new DeliveriesService(
   new DeliveriesRepository(),
   new NgoRequestsRepository(),
-  new InventoryService(new DynamoDBInventoryRepository())
+  new InventoryService(new DynamoDBInventoryRepository()),
+  new EventBridgePublisher(),
+  new DynamoDBAuditLogsRepository()
 );
 
 /** POST /v1/deliveries/{id}/dispatch */

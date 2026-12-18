@@ -1,14 +1,15 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { requireRole } from '../../../shared/auth';
+import { CognitoDirectoryAdapter } from '../../../shared/cognito-directory';
 import { errorResponse, successResponse } from '../../../shared/response';
 import { validateWithSchema } from '../../../shared/validation';
 import { AdminVolunteersRepository } from '../../../modules/admin/volunteers/admin-volunteers.repository';
 import { listAdminVolunteersQuerySchema } from '../../../modules/admin/volunteers/admin-volunteers.schema';
 import { AdminVolunteersService } from '../../../modules/admin/volunteers/admin-volunteers.service';
 
-// VolunteerDirectoryProvider is omitted until Cognito directory integration is wired.
 const adminVolunteersService = new AdminVolunteersService(
-  new AdminVolunteersRepository()
+  new AdminVolunteersRepository(),
+  new CognitoDirectoryAdapter()
 );
 
 /**

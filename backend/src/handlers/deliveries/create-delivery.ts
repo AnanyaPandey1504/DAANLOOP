@@ -1,4 +1,5 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
+import { DynamoDBAuditLogsRepository } from '../../shared/audit';
 import { requireRole } from '../../shared/auth';
 import { errorResponse, successResponse } from '../../shared/response';
 import { parseJsonBody } from '../../shared/validation';
@@ -9,7 +10,10 @@ import { DeliveriesService } from '../../modules/deliveries/deliveries.service';
 
 const deliveriesService = new DeliveriesService(
   new DeliveriesRepository(),
-  new NgoRequestsRepository()
+  new NgoRequestsRepository(),
+  undefined,
+  undefined,
+  new DynamoDBAuditLogsRepository()
 );
 
 /** POST /v1/admin/deliveries */

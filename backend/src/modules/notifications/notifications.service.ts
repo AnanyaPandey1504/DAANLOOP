@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { buildAuditLogItem } from '../../shared/audit';
+import {
+  buildAuditLogItem,
+  writeAuditLogSafely,
+  type AuditLogsRepository,
+} from '../../shared/audit';
 import { ValidationError } from '../../shared/errors';
 import type { ListNotificationsQuery } from './notifications.schema';
 import type { NotificationsRepository } from './notifications.repository';
@@ -37,7 +41,10 @@ function encodeCursor(key: Record<string, unknown>): string {
 }
 
 export class NotificationsService {
-  constructor(private readonly repository: NotificationsRepository) {}
+  constructor(
+    private readonly repository: NotificationsRepository,
+    private readonly auditLogsRepository?: AuditLogsRepository
+  ) {}
 
   async listForUser(
     userId: string,
@@ -72,7 +79,6 @@ export class NotificationsService {
       readAt
     );
 
-    // Audit record built using shared helper; DynamoDB persistence is pending team coordination.
     const auditLog = buildAuditLogItem({
       entityType: 'NOTIFICATION',
       entityId: notification.notificationId,
@@ -81,6 +87,7 @@ export class NotificationsService {
       actorRole: notification.recipientRole,
       metadata: { readAt: notification.readAt },
     });
+    await writeAuditLogSafely(this.auditLogsRepository, auditLog);
 
     return { notification, auditLog };
   }

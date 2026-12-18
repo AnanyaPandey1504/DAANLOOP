@@ -1,5 +1,7 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { requireRole } from '../../shared/auth';
+import { DynamoDBAuditLogsRepository } from '../../shared/audit';
+import { EventBridgePublisher } from '../../shared/event-publisher';
 import { errorResponse, successResponse } from '../../shared/response';
 import { parseJsonBody, validateWithSchema } from '../../shared/validation';
 import { NgoRequestsRepository } from '../../modules/ngo-requests/ngo-requests.repository';
@@ -10,7 +12,10 @@ import {
 import { AdminRequestsService } from '../../modules/admin-requests/admin-requests.service';
 
 const adminRequestsService = new AdminRequestsService(
-  new NgoRequestsRepository()
+  new NgoRequestsRepository(),
+  undefined,
+  new EventBridgePublisher(),
+  new DynamoDBAuditLogsRepository()
 );
 
 /**

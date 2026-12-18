@@ -1,5 +1,14 @@
-import { buildAuditLogItem, type AuditLogEntry } from '../../shared/audit';
+import {
+  buildAuditLogItem,
+  writeAuditLogSafely,
+  type AuditLogEntry,
+  type AuditLogsRepository,
+} from '../../shared/audit';
 import { ConflictError, InternalError, NotFoundError } from '../../shared/errors';
+import {
+  publishDomainEventSafely,
+  type EventPublisher,
+} from '../../shared/event-publisher';
 import type { NgoRequestsRepository } from '../ngo-requests/ngo-requests.repository';
 import type { NgoRequestRecord } from '../ngo-requests/ngo-requests.types';
 import type {
@@ -65,7 +74,9 @@ function validateReservedAllocations(
 export class AdminRequestsService {
   constructor(
     private readonly ngoRequestsRepository: NgoRequestsRepository,
-    private readonly inventoryReservationService?: InventoryReservationService
+    private readonly inventoryReservationService?: InventoryReservationService,
+    private readonly eventPublisher?: EventPublisher,
+    private readonly auditLogsRepository?: AuditLogsRepository
   ) {}
 
   async rejectRequest(
@@ -90,7 +101,12 @@ export class AdminRequestsService {
       rejectedAt
     );
 
-    // Audit record built using shared helper; DynamoDB persistence is pending team coordination.
+    await publishDomainEventSafely(this.eventPublisher, {
+      detailType: 'NGO_REQUEST_REJECTED',
+      entityId: updated.requestId,
+      occurredAt: rejectedAt,
+    });
+
     const auditLog = buildAuditLogItem({
       entityType: 'NGO_REQUEST',
       entityId: updated.requestId,
@@ -104,6 +120,7 @@ export class AdminRequestsService {
         rejectedAt,
       },
     });
+    await writeAuditLogSafely(this.auditLogsRepository, auditLog);
 
     return { request: updated, auditLog };
   }
@@ -149,7 +166,15 @@ export class AdminRequestsService {
       approvedBy: adminId,
     });
 
-    // Audit record built using shared helper; DynamoDB persistence is pending team coordination.
+    await publishDomainEventSafely(this.eventPublisher, {
+      detailType:
+        plan.approvalType === 'APPROVED'
+          ? 'NGO_REQUEST_APPROVED'
+          : 'NGO_REQUEST_PARTIALLY_APPROVED',
+      entityId: updated.requestId,
+      occurredAt: approvedAt,
+    });
+
     const auditLog = buildAuditLogItem({
       entityType: 'NGO_REQUEST',
       entityId: updated.requestId,
@@ -167,6 +192,7 @@ export class AdminRequestsService {
         approvedAt,
       },
     });
+    await writeAuditLogSafely(this.auditLogsRepository, auditLog);
 
     return { request: updated, auditLog };
   }

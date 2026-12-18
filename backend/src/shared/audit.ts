@@ -1,5 +1,8 @@
+import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'crypto';
 import type { UserRole } from './auth';
+import { getDynamoDbClient } from './dynamodb';
+import { requireEnv } from './env';
 
 export type AuditActorRole = UserRole | 'ANONYMOUS_DONOR' | 'SYSTEM';
 
@@ -41,4 +44,48 @@ export function buildAuditLogItem(input: BuildAuditLogInput): AuditLogEntry {
     timestamp: new Date().toISOString(),
     ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
   };
+}
+
+export interface AuditLogsRepository {
+  writeAuditLog(entry: AuditLogEntry): Promise<void>;
+}
+
+export class DynamoDBAuditLogsRepository implements AuditLogsRepository {
+  async writeAuditLog(entry: AuditLogEntry): Promise<void> {
+    const tableName = requireEnv('AUDIT_LOGS_TABLE');
+    const client = getDynamoDbClient();
+
+    await client.send(
+      new PutCommand({
+        TableName: tableName,
+        Item: entry,
+        ConditionExpression: 'attribute_not_exists(auditId)',
+      })
+    );
+  }
+}
+
+/**
+ * Persists an audit record after a business operation has already committed.
+ * Logs failures without failing the committed operation, preventing client
+ * retries from hitting 409 conflicts or re-running operations.
+ */
+export async function writeAuditLogSafely(
+  repository: AuditLogsRepository | undefined,
+  entry: AuditLogEntry
+): Promise<void> {
+  if (!repository) {
+    return;
+  }
+  try {
+    await repository.writeAuditLog(entry);
+  } catch (err) {
+    console.error('Post-commit AuditLogs write failed:', {
+      auditId: entry.auditId,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      action: entry.action,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
