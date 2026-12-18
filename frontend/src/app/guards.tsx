@@ -12,7 +12,7 @@ export function RoleGuard({
 }) {
   const session = authProvider.getSession();
   if (!session) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={'/login?role=' + allowed[0].toLowerCase()} replace />;
   }
   if (!allowed.includes(session.role)) {
     return <Navigate to="/unauthorized" replace />;

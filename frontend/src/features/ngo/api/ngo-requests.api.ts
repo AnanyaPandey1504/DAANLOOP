@@ -1,16 +1,12 @@
-import { isDemoAuthEnabled } from '@/lib/auth-provider';
 import type {
   ApiSuccessEnvelope,
   CreateNgoRequestPayload,
   NgoRequestRecord,
 } from '../types/ngo-request.types';
 import { ApiNgoRequestsRepository } from './api-ngo-requests.repository';
-import { MockNgoRequestsRepository } from './mock-ngo-requests.repository';
 import type { NgoRequestsRepository } from './ngo-requests.repository';
 
-export const ngoRequestsRepository: NgoRequestsRepository = isDemoAuthEnabled()
-  ? new MockNgoRequestsRepository()
-  : new ApiNgoRequestsRepository();
+export const ngoRequestsRepository: NgoRequestsRepository = new ApiNgoRequestsRepository();
 
 export function createNgoRequest(
   payload: CreateNgoRequestPayload

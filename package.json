@@ -11,6 +11,7 @@
   "scripts": {
     "dev:frontend": "npm --workspace frontend run dev",
     "build:frontend": "npm --workspace frontend run build",
-    "typecheck:frontend": "npm --workspace frontend run typecheck"
+    "typecheck:frontend": "npm --workspace frontend run typecheck",
+    "test:local": "node backend/test/local-workflow.mjs"
   }
 }

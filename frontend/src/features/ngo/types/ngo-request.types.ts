@@ -43,4 +43,9 @@ export const CLOTHING_CATEGORIES = [
   'THERMALS',
   'SHAWLS',
   'SOCKS',
+  'SHIRTS',
+  'JEANS',
+  'TROUSERS',
+  'KIDS_WEAR',
+  'OTHER',
 ] as const;

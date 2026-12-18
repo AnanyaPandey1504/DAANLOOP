@@ -9,7 +9,7 @@ export interface ProviderSession extends AuthSession {
 export interface AuthProvider {
   readonly mode: AuthMode;
   getSession(): ProviderSession | null;
-  loginDemoNgo?(): ProviderSession;
+  loginDemo?(role: StaffRole): ProviderSession;
   logout(): void;
   getAccessToken(): string | undefined;
   getUserRole(): StaffRole | undefined;
@@ -22,7 +22,8 @@ export interface AuthProvider {
 export function isDemoAuthEnabled(): boolean {
   return (
     import.meta.env.DEV === true &&
-    import.meta.env.VITE_ENABLE_DEMO_AUTH === 'true'
+    import.meta.env.VITE_ENABLE_DEMO_AUTH === 'true' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   );
 }
 
@@ -67,15 +68,16 @@ export class DemoAuthProvider implements AuthProvider {
     return session;
   }
 
-  loginDemoNgo(): ProviderSession {
+  loginDemo(role: StaffRole): ProviderSession {
     if (!isDemoAuthEnabled()) {
       throw new Error('Demo authentication is disabled outside local development.');
     }
+    const identity = role.toLowerCase();
     const demoSession: ProviderSession = {
-      sub: 'demo-ngo-sub-001',
-      email: 'demo-ngo@blanketrun.local',
-      role: 'NGO',
-      accessToken: 'demo-local-only-token',
+      sub: 'demo-' + identity + '-sub-001',
+      email: 'demo-' + identity + '@blanketrun.local',
+      role,
+      accessToken: 'local-demo-' + identity,
       authMode: 'demo',
     };
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(demoSession));
@@ -87,8 +89,7 @@ export class DemoAuthProvider implements AuthProvider {
   }
 
   getAccessToken(): string | undefined {
-    // Demo tokens are never intended for real backend APIs
-    return undefined;
+    return this.getSession()?.accessToken;
   }
 
   getUserRole(): StaffRole | undefined {

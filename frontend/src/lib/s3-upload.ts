@@ -5,6 +5,7 @@ export function validateDonationPhoto(file: File): string | null {
   if (!ALLOWED_TYPES.has(file.type)) {
     return 'Upload a JPEG, PNG, or WebP photograph.';
   }
+  if (file.size === 0) return 'Choose a photo that is not empty.';
   if (file.size > MAX_FILE_BYTES) {
     return 'Photograph must be 5 MB or smaller.';
   }
