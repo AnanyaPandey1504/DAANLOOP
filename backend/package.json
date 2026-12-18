@@ -1,5 +1,19 @@
 {
   "name": "@daanloop/backend",
   "version": "0.1.0",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1192.0",
+    "@aws-sdk/client-eventbridge": "^3.1192.0",
+    "@aws-sdk/lib-dynamodb": "^3.1192.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.165",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
 }
