@@ -13,6 +13,12 @@ export interface RequestedClothingItem {
   quantity: number;
 }
 
+export interface ReservedAllocation {
+  locationId: string;
+  category: string;
+  quantity: number;
+}
+
 /**
  * Matches the NgoRequests table schema in docs/database.md.
  */
@@ -20,10 +26,17 @@ export interface NgoRequestRecord {
   requestId: string;
   ngoId: string;
   requestedItems: RequestedClothingItem[];
+  approvedItems?: RequestedClothingItem[];
+  reservedAllocations?: ReservedAllocation[];
   urgent: boolean;
   notes?: string;
   status: NgoRequestStatus;
   requestedAt: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectionReason?: string;
+  rejectedAt?: string;
+  rejectedBy?: string;
   cancelledAt?: string;
 }
 

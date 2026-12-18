@@ -1,0 +1,33 @@
+import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
+import { requireRole } from '../../../shared/auth';
+import { errorResponse, successResponse } from '../../../shared/response';
+import { validateWithSchema } from '../../../shared/validation';
+import { AdminVolunteersRepository } from '../../../modules/admin/volunteers/admin-volunteers.repository';
+import { adminVolunteerIdParamSchema } from '../../../modules/admin/volunteers/admin-volunteers.schema';
+import { AdminVolunteersService } from '../../../modules/admin/volunteers/admin-volunteers.service';
+
+// VolunteerDirectoryProvider is omitted until Cognito directory integration is wired.
+const adminVolunteersService = new AdminVolunteersService(
+  new AdminVolunteersRepository()
+);
+
+/**
+ * GET /v1/admin/volunteers/{id}
+ * Returns volunteer details and operational activity for ADMIN users.
+ */
+export async function handler(
+  event: APIGatewayProxyEvent
+): Promise<APIGatewayProxyResult> {
+  try {
+    requireRole(event, ['ADMIN']);
+    const { id } = validateWithSchema(
+      adminVolunteerIdParamSchema,
+      event.pathParameters ?? {},
+      'Invalid path parameters'
+    );
+    const volunteer = await adminVolunteersService.getVolunteerById(id);
+    return successResponse(volunteer, 200);
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
