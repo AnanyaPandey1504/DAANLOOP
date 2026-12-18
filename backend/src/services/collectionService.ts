@@ -1,4 +1,8 @@
 
+import { canonicalJson } from '../shared/canonical-json';
+import type { DonationInspections } from '../validators/donation-inspections';
+import { summarizeInspections } from '../validators/donation-inspections';
+
 import type {
   CollectionBatch,
   CollectionBatchStatus,
@@ -136,13 +140,29 @@ export class CollectionService {
     return updatedBatch;
   }
 
+  async verifyDonations(batchId: string, volunteerId: string, inspections: DonationInspections, operationKey?: string) {
+    const batch = await this.collectionRepository.getBatch(batchId);
+    if (!batch) throw new Error('Collection batch not found');
+    if (batch.assignedVolunteerId !== volunteerId) throw new Error('You are not assigned to this collection batch');
+    if (operationKey && batch.verification?.operationKey === operationKey) {
+      if (canonicalJson(batch.verification.inspections) !== canonicalJson(inspections)) throw new Error('Idempotency key conflict');
+      return batch;
+    }
+    const donations = await Promise.all(batch.donationIds.map((id) => this.donationReader.getDonation(id)));
+    if (donations.some((record) => !record)) throw new Error('Donation not found');
+    const items = summarizeInspections(donations.map((record) => record!), inspections);
+    return this.verifyBatch(batchId, volunteerId, { items }, inspections, operationKey);
+  }
+
   /**
    * Verify the collected items.
    */
   async verifyBatch(
     batchId: string,
     volunteerId: string,
-    input: VerifyBatchInput
+    input: VerifyBatchInput,
+    inspections?: DonationInspections,
+    operationKey?: string
   ): Promise<CollectionBatch> {
     const batch =
       await this.collectionRepository.getBatch(batchId);
@@ -254,6 +274,8 @@ export class CollectionService {
       items: input.items,
       verifiedAt: new Date().toISOString(),
       discrepancyNotes: input.discrepancyNotes,
+      ...(inspections ? { inspections } : {}),
+      ...(operationKey ? { operationKey } : {}),
     };
 
     const updatedBatch =

@@ -33,7 +33,7 @@ export async function handler(
       }
     );
 
-    return successResponse(items, 200, {
+    return successResponse(items.map((entry) => ({ ...entry, id: entry.notificationId, read: entry.isRead })), 200, {
       limit: query.limit ?? 20,
       ...(nextToken ? { nextToken } : {}),
     });

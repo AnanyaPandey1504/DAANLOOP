@@ -18,6 +18,7 @@ const inventoryStatusSchema = z.enum([
   "PICKED_UP",
   "IN_TRANSIT",
   "DELIVERED",
+  "MISSING",
 ]);
 
 // 1. Admin inventory update

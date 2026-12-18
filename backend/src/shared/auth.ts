@@ -23,11 +23,17 @@ export function getAuthContext(event: APIGatewayProxyEvent): AuthContext {
   }
 
   const rawGroups = claims['cognito:groups'];
-  const groupList: string[] = Array.isArray(rawGroups)
-    ? rawGroups.filter((g): g is string => typeof g === 'string')
-    : typeof rawGroups === 'string'
-      ? rawGroups.split(',').map((g) => g.trim()).filter(Boolean)
-      : [];
+  let groupList: string[] = [];
+  if (Array.isArray(rawGroups)) groupList = rawGroups.filter((group): group is string => typeof group === 'string');
+  else if (typeof rawGroups === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(rawGroups);
+      if (Array.isArray(parsed)) groupList = parsed.filter((group): group is string => typeof group === 'string');
+      else groupList = rawGroups.split(',').map((group) => group.trim()).filter(Boolean);
+    } catch {
+      groupList = rawGroups.split(',').map((group) => group.trim()).filter(Boolean);
+    }
+  }
 
   const roles = groupList.filter((g): g is UserRole =>
     (USER_ROLES as readonly string[]).includes(g)

@@ -1,4 +1,5 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
+import { persistAudit, publishAuditEvent } from '../../shared/audit-repository';
 import { requireRole } from '../../shared/auth';
 import { errorResponse, successResponse } from '../../shared/response';
 import { parseJsonBody, validateWithSchema } from '../../shared/validation';
@@ -29,12 +30,14 @@ export async function handler(
     );
     const { reason } = parseJsonBody(event, rejectNgoRequestBodySchema);
 
-    const { request } = await adminRequestsService.rejectRequest(
+    const { request, auditLog } = await adminRequestsService.rejectRequest(
       auth.userId,
       id,
       reason
     );
 
+    await persistAudit(auditLog);
+    await publishAuditEvent(auditLog);
     return successResponse(request, 200);
   } catch (err) {
     return errorResponse(err);

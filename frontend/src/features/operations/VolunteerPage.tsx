@@ -65,10 +65,16 @@ function Photo({ donationId }: { donationId: string }) {
     setError('');
     void fetch(API_BASE_URL + '/volunteers/donations/' + donationId + '/photo', {
       signal: controller.signal,
-      headers: token && (!token.startsWith('local-demo-') || API_BASE_URL === '/v1') ? { Authorization: 'Bearer ' + token } : {},
+      headers: token && ((!token.startsWith('local-demo-') && !token.startsWith('local-session-')) || API_BASE_URL === '/v1') ? { Authorization: 'Bearer ' + token } : {},
     }).then(async (response) => {
-      if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error('Photo unavailable.');
-      const blob = await response.blob();
+      if (!response.ok) throw new Error('Photo unavailable.');
+      let imageResponse = response;
+      if (response.headers.get('content-type')?.includes('json')) {
+        const data = await response.json();
+        imageResponse = await fetch(data.data.photoUrl, { signal: controller.signal });
+      }
+      if (!imageResponse.ok || !imageResponse.headers.get('content-type')?.startsWith('image/')) throw new Error('Photo unavailable.');
+      const blob = await imageResponse.blob();
       if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob);
       setSource(objectUrl);
@@ -100,6 +106,14 @@ function BatchCard({ batch }: { batch: Batch }) {
       <span className="rounded-lg bg-pine-soft px-2 py-1 text-sm font-semibold capitalize">{batch.status === 'CREATED' && batch.assigned ? 'Assigned' : label(batch.status)}</span>
     </div>
     <p className="break-all font-mono text-xs text-frost-muted">{batch.id}</p>
+    <details className="rounded-xl border border-frost p-3">
+      <summary className="cursor-pointer text-sm font-semibold">Donation details and photographs</summary>
+      <ul className="divide-y divide-frost">{batch.donations.map((donation) => <li key={donation.donationId} className="space-y-1 py-3">
+        <p className="font-mono text-xs">{donation.donationId}</p>
+        <p className="text-sm">{donation.declaredItems.map((row) => row.quantity + ' ' + label(row.category)).join(', ')}</p>
+        <Photo donationId={donation.donationId} />
+      </li>)}</ul>
+    </details>
     {batch.status === 'CREATED' && <Button variant="pine" disabled={action.isPending} onClick={() => action.mutate({ path: path + (batch.assigned ? '/collect' : '/assign') })}>{batch.assigned ? 'Confirm collection' : 'Assign to me'}</Button>}
     {batch.status === 'COLLECTED' && <form className="space-y-3" onSubmit={(event) => {
       event.preventDefault();
@@ -138,7 +152,7 @@ function DeliveryTask({ delivery }: { delivery: Delivery }) {
     <h3 className="font-display text-lg font-semibold capitalize">{label(delivery.status)}</h3>
     <p className="break-all font-mono text-sm">{delivery.requestId}</p>
     <p>{delivery.items.map((row) => row.quantity + ' ' + label(row.category)).join(', ')}</p>
-    {next && <Button variant="pine" disabled={action.isPending} onClick={() => action.mutate({ path: '/deliveries/' + delivery.id + '/' + next })}>{next === 'pickup' ? 'Confirm pickup' : 'Dispatch delivery'}</Button>}
+    {next && <Button variant="pine" disabled={action.isPending} onClick={() => action.mutate({ path: '/volunteers/deliveries/' + delivery.id + '/' + next })}>{next === 'pickup' ? 'Confirm pickup' : 'Dispatch delivery'}</Button>}
     <ActionError error={action.error} />
   </article>;
 }

@@ -11,6 +11,7 @@ export const createCollectionBatchSchema = z
     donationIds: z
       .array(idSchema)
       .min(1, "At least one donation is required")
+      .max(80, "A collection batch can contain at most 80 donations")
       .refine(
         (ids) => new Set(ids).size === ids.length,
         "Duplicate donation IDs are not allowed"

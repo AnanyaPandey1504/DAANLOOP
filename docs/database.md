@@ -4,6 +4,8 @@
 
 ---
 
+The authoritative key and index definitions for the implementation are in [table-schemas.json](../infrastructure/table-schemas.json). The DynamoDB Local integration test creates tables from this manifest.
+
 ## 1. Design Strategy
 
 Blanket Run uses **dedicated domain tables in Amazon DynamoDB** (On-Demand billing for campus traffic elasticity) with **strict IAM isolation**—most importantly separating `TrackingTokens` from all staff/NGO-accessible tables so a code bug in a volunteer, admin, or NGO Lambda can never read token hashes.
@@ -65,29 +67,18 @@ Groups multiple donations from a single drop location for one volunteer collecti
 
 ---
 
-### 2.5 `Inventory`
-Tracks verified, usable stock per clothing category.
+### 2.5 Inventory
 
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `category` (`S`) | Canonical category enum (`jeans`, `shirts`, `sweaters`, etc.) |
+Verified stock is recorded per collection location and clothing category, with distinct records for each allocation status.
 
-**Attributes:**
-- `category` (`S`)
-- `verifiedQuantity` (`N`)
-- `availableQuantity` (`N`)
-- `reservedQuantity` (`N`)
-- `pickedUpQuantity` (`N`)
-- `inTransitQuantity` (`N`)
-- `deliveredQuantity` (`N`)
-- `version` (`N` — incremented on every write for optimistic concurrency)
-- `updatedAt` (`S`)
+| Key / Index | Attributes |
+| --- | --- |
+| **PK** | PK = locationId |
+| **SK** | SK = category#status |
+| **GSI1** | GSI1PK = status, GSI1SK = category#locationId |
 
-**Invariant (enforced on every mutation):**
-```text
-verifiedQuantity == availableQuantity + reservedQuantity + pickedUpQuantity + inTransitQuantity + deliveredQuantity (+ audited adjustments)
-All quantities >= 0
-```
+Each record stores locationId, category, status, quantity, version and updatedAt.
+Statuses are AVAILABLE, RESERVED, PICKED_UP, IN_TRANSIT, DELIVERED and MISSING. Only verified usable quantities and audited adjustments enter AVAILABLE. All quantities remain nonnegative and movements conserve total stock across statuses.
 
 ---
 
@@ -110,7 +101,7 @@ Tracks physical dispatch and receipt of reserved stock to NGOs.
 | Key / Index | Attribute(s) | Purpose |
 | :--- | :--- | :--- |
 | **PK** | `deliveryId` (`S`) | e.g., `DEL-01J...` |
-| **GSI: `VolunteerDeliveryIndex`** | PK: `volunteerId` (`S`), SK: `createdAt` (`S`) | Volunteer's assigned deliveries |
+| **GSI: `VolunteerDeliveryIndex`** | PK: `assignedVolunteerId` (`S`), SK: `createdAt` (`S`) | Volunteer's assigned deliveries |
 | **GSI: `NgoDeliveryIndex`** | PK: `ngoId` (`S`), SK: `createdAt` (`S`) | NGO's incoming & past deliveries |
 
 **Attributes:** `deliveryId`, `requestId`, `ngoId`, `volunteerId`, `items`, `status` (`ASSIGNED` | `PICKED_UP` | `IN_TRANSIT` | `DELIVERED` | `DISCREPANCY`), `dispatchTime`, `deliveryTime`, `confirmation`, `discrepancyNotes`, `createdAt`.
@@ -135,8 +126,8 @@ In-app notifications for volunteers, admins, and NGOs.
 
 | Key / Index | Attribute(s) | Purpose |
 | :--- | :--- | :--- |
-| **PK** | `recipientKey` (`S`, e.g. `USER#<subId>` or `ROLE#VOLUNTEER`) | Fetch notifications for user or role |
-| **SK** | `createdAtId` (`S`) | Reverse-chronological listing |
+| **PK** | `recipientUserId` (`S`) | Fetch notifications for user or role |
+| **SK** | `sk` (`S`, createdAt#notificationId) | Reverse-chronological listing |
 
 **Attributes:** `recipientKey`, `createdAtId`, `notificationId`, `type`, `payload`, `read` (`BOOL`), `createdAt`, `ttl` (`N`, e.g. 90 days).
 

@@ -1,10 +1,12 @@
 import type { APIGatewayProxyResult } from 'aws-lambda';
-import { AppError } from './errors';
+import { ZodError } from 'zod';
+import { AppError, ValidationError } from './errors';
 
 const DEFAULT_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key',
+  'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key,X-Donation-Draft',
   'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
 };
 
@@ -41,6 +43,7 @@ export function successResponse<T>(
  * Builds a standard API Gateway JSON error response matching docs/api.md.
  */
 export function errorResponse(err: unknown): APIGatewayProxyResult {
+  if (err instanceof ZodError) return errorResponse(new ValidationError(err.issues[0]?.message ?? 'Validation failed'));
   if (err instanceof AppError) {
     const body: ErrorEnvelope = {
       error: {
@@ -56,7 +59,7 @@ export function errorResponse(err: unknown): APIGatewayProxyResult {
     };
   }
 
-  console.error('Unhandled error:', err);
+  console.error('Unhandled request error:', err instanceof Error ? err.name : 'Unknown error');
   const body: ErrorEnvelope = {
     error: {
       code: 'INTERNAL_ERROR',

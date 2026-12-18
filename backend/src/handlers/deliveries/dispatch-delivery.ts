@@ -1,32 +1,20 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { requireRole } from '../../shared/auth';
-import { errorResponse, successResponse } from '../../shared/response';
-import { validateWithSchema } from '../../shared/validation';
-import { NgoRequestsRepository } from '../../modules/ngo-requests/ngo-requests.repository';
-import { DeliveriesRepository } from '../../modules/deliveries/deliveries.repository';
-import { deliveryIdParamSchema } from '../../modules/deliveries/deliveries.schema';
-import { DeliveriesService } from '../../modules/deliveries/deliveries.service';
+import { successResponse, errorResponse } from '../../shared/response';
+import { parseJsonBody, validateWithSchema } from '../../shared/validation';
+import { requireIdempotencyKey } from '../../shared/idempotency';
+import { deliveryIdParamSchema, reportDiscrepancyBodySchema } from '../../modules/deliveries/deliveries.schema';
+import { transitionDelivery } from '../../modules/deliveries/atomic-delivery';
+import { deliveryView } from '../../modules/deliveries/delivery-view';
 
-const deliveriesService = new DeliveriesService(
-  new DeliveriesRepository(),
-  new NgoRequestsRepository()
-);
-
-/** POST /v1/deliveries/{id}/dispatch */
-export async function handler(
-  event: APIGatewayProxyEvent
-): Promise<APIGatewayProxyResult> {
+export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> {
   try {
     const auth = requireRole(event, ['VOLUNTEER']);
-    const { id } = validateWithSchema(
-      deliveryIdParamSchema,
-      event.pathParameters ?? {},
-      'Invalid path parameters'
-    );
-    const { delivery, inventorySyncPending } =
-      await deliveriesService.dispatchDelivery(auth.userId, id);
-    return successResponse(delivery, 200, { inventorySyncPending });
-  } catch (err) {
-    return errorResponse(err);
+    const { id } = validateWithSchema(deliveryIdParamSchema, event.pathParameters ?? {}, 'Invalid path parameters');
+    const input = {};
+    const delivery = await transitionDelivery('dispatch', auth.userId, id, input);
+    return successResponse(deliveryView(delivery));
+  } catch (error) {
+    return errorResponse(error);
   }
 }

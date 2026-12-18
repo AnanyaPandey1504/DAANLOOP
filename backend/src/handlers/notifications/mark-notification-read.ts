@@ -1,4 +1,5 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
+import { persistAudit } from '../../shared/audit-repository';
 import { requireRole } from '../../shared/auth';
 import { errorResponse, successResponse } from '../../shared/response';
 import { validateWithSchema } from '../../shared/validation';
@@ -25,11 +26,12 @@ export async function handler(
       'Invalid path parameters'
     );
 
-    const { notification } = await notificationsService.markAsRead(
+    const { notification, auditLog } = await notificationsService.markAsRead(
       auth.userId,
       id
     );
 
+    await persistAudit(auditLog);
     return successResponse(notification, 200);
   } catch (err) {
     return errorResponse(err);

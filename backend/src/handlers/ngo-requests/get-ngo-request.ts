@@ -2,14 +2,14 @@ import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { requireRole } from '../../shared/auth';
 import { errorResponse, successResponse } from '../../shared/response';
 import { validateWithSchema } from '../../shared/validation';
-import { MockInventoryService } from '../../modules/inventory/mock-inventory.service';
+import { RealInventoryReadService } from '../../modules/inventory/dynamodb-inventory-read.service';
 import { NgoRequestsRepository } from '../../modules/ngo-requests/ngo-requests.repository';
 import { ngoRequestIdParamSchema } from '../../modules/ngo-requests/ngo-requests.schema';
 import { NgoRequestsService } from '../../modules/ngo-requests/ngo-requests.service';
 
 const ngoRequestsService = new NgoRequestsService(
   new NgoRequestsRepository(),
-  new MockInventoryService()
+  new RealInventoryReadService()
 );
 
 /**

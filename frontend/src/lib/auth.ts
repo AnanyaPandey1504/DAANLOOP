@@ -5,6 +5,8 @@ export interface AuthSession {
   email: string;
   role: StaffRole;
   accessToken: string;
+  expiresAt?: number;
+  authMode?: 'demo' | 'cognito';
 }
 
 const SESSION_KEY = 'blanket_run_session';
@@ -16,6 +18,10 @@ export function getStoredSession(): AuthSession | null {
   } catch {
     return null;
   }
+}
+
+export function storeSession(session: AuthSession): void {
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
 }
 
 export function clearSession(): void {

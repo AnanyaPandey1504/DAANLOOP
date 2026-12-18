@@ -1,0 +1,14 @@
+{
+  "tables": [
+    {"name":"Locations","environment":"LOCATIONS_TABLE","partitionKey":"locationId","indexes":[{"name":"QrReferenceIndex","partitionKey":"qrReference"}]},
+    {"name":"Donations","environment":"DONATIONS_TABLE","partitionKey":"donationId","ttl":"ttl","indexes":[{"name":"LocationStatusIndex","partitionKey":"locationId","sortKey":"statusSubmittedAt"},{"name":"BatchIndex","partitionKey":"collectionBatchId","sortKey":"donationId"}]},
+    {"name":"TrackingTokens","environment":"TRACKING_TOKENS_TABLE","partitionKey":"tokenHash","ttl":"expiresAt","indexes":[]},
+    {"name":"IdempotencyKeys","environment":"IDEMPOTENCY_KEYS_TABLE","partitionKey":"idempotencyKey","ttl":"ttl","indexes":[]},
+    {"name":"CollectionBatches","environment":"COLLECTION_BATCHES_TABLE","partitionKey":"batchId","indexes":[{"name":"VolunteerBatchIndex","partitionKey":"assignedVolunteerId","sortKey":"createdAt"},{"name":"LocationBatchIndex","partitionKey":"locationId","sortKey":"createdAt"}]},
+    {"name":"Inventory","environment":"INVENTORY_TABLE_NAME","partitionKey":"PK","sortKey":"SK","indexes":[{"name":"GSI1","partitionKey":"GSI1PK","sortKey":"GSI1SK"}]},
+    {"name":"NgoRequests","environment":"NGO_REQUESTS_TABLE","partitionKey":"requestId","indexes":[{"name":"NgoIndex","partitionKey":"ngoId","sortKey":"requestedAt"},{"name":"StatusIndex","partitionKey":"status","sortKey":"requestedAt"}]},
+    {"name":"Deliveries","environment":"DELIVERIES_TABLE","partitionKey":"deliveryId","indexes":[{"name":"VolunteerDeliveryIndex","partitionKey":"assignedVolunteerId","sortKey":"createdAt"},{"name":"NgoDeliveryIndex","partitionKey":"ngoId","sortKey":"createdAt"}]},
+    {"name":"Notifications","environment":"NOTIFICATIONS_TABLE","partitionKey":"recipientUserId","sortKey":"sk","indexes":[]},
+    {"name":"AuditLogs","environment":"AUDIT_LOGS_TABLE","partitionKey":"entityKey","sortKey":"timestampEventId","indexes":[{"name":"ActorIndex","partitionKey":"performedBy","sortKey":"timestampEventId"}]}
+  ]
+}

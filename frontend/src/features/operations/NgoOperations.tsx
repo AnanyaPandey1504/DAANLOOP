@@ -36,10 +36,14 @@ function DeliveryCard({ delivery }: { delivery: Delivery }) {
   return <article className="portal-panel space-y-3">
     <h2 className="font-display text-xl font-semibold capitalize">{label(delivery.status)}</h2>
     <Link className="block break-all font-mono text-sm text-verified underline" to={'/ngo/requests/' + delivery.requestId}>{delivery.requestId}</Link>
+    {delivery.reservedAllocations?.length > 0 && <details className="rounded-lg border border-frost p-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Collection locations</summary>
+      <ul className="mt-2 space-y-1">{delivery.reservedAllocations.map((row) => <li key={row.locationId + row.category}>{row.locationId} · {row.quantity} {label(row.category)}</li>)}</ul>
+    </details>}
     {delivery.status === 'IN_TRANSIT' ? <form className="space-y-3" onSubmit={(event) => {
       event.preventDefault();
       action.mutate({
-        path: '/deliveries/' + delivery.id + '/confirm', once: true,
+        path: '/ngos/deliveries/' + delivery.id + '/confirm', once: true,
         body: { quantities: delivery.items.map((row) => Number(counts[row.category] ?? row.quantity)), discrepancy: note },
       });
     }}>

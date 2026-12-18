@@ -19,6 +19,8 @@ export interface Batch {
   donationIds: string[];
   donations: { donationId: string; declaredItems: DonationItem[] }[];
   assigned: boolean;
+  assignedVolunteerId?: string;
+  inspections?: { donationId: string; items: { category: string; quantity: number; rejected: number; reason?: string }[] }[];
   status: 'CREATED' | 'COLLECTED' | 'VERIFIED';
 }
 
@@ -26,7 +28,10 @@ export interface Delivery {
   id: string;
   requestId: string;
   items: { category: string; quantity: number }[];
-  status: 'ASSIGNED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED';
+  status: 'PENDING_ASSIGNMENT' | 'ASSIGNED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED' | 'DISCREPANCY';
+  ngoId: string;
+  assignedVolunteerId?: string;
+  reservedAllocations: { locationId: string; category: string; quantity: number }[];
   received?: { category: string; quantity: number }[];
   discrepancy?: string;
 }
@@ -41,16 +46,19 @@ export interface StockRow {
   missing: number;
 }
 
+export interface StaffAccount { id: string; name: string; email: string; active: boolean; }
+
 export interface Dashboard {
   donations: StaffDonation[];
   batches: Batch[];
   requests: NgoRequestRecord[];
   deliveries: Delivery[];
   inventory: StockRow[];
+  inventoryByLocation: (StockRow & { locationId: string; version: number })[];
   locations: Omit<DropLocation, 'landmark'>[];
-  volunteers: { name: string; active: boolean }[];
-  ngos: { name: string; active: boolean }[];
-  audits: { action: string; subject: string; role: string; at: string }[];
+  volunteers: StaffAccount[];
+  ngos: StaffAccount[];
+  audits: { auditId: string; action: string; subject: string; role: string; at: string; metadata?: Record<string, unknown> }[];
 }
 
 export const label = (value: string) => value.toLowerCase().replaceAll('_', ' ');
@@ -82,6 +90,7 @@ export function useStaffAction() {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['operations'] }),
         client.invalidateQueries({ queryKey: ['ngo-requests'] }),
+        client.invalidateQueries({ queryKey: ['drop-points'] }),
       ]);
     },
   });

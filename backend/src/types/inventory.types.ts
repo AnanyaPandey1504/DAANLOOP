@@ -4,7 +4,8 @@ export type InventoryStatus =
   | "RESERVED"
   | "PICKED_UP"
   | "IN_TRANSIT"
-  | "DELIVERED";
+  | "DELIVERED"
+  | "MISSING";
 
 /**
  * Represents inventory for one location, category, and status.

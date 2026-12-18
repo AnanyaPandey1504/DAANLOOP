@@ -9,6 +9,8 @@ export const clothingCategorySchema = z.enum([
   'blankets',
   'shawls',
   'kids_wear',
+  'thermals',
+  'socks',
   'other',
 ]);
 

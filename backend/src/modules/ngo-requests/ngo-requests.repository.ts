@@ -73,6 +73,7 @@ export class NgoRequestsRepository {
       new GetCommand({
         TableName: tableName,
         Key: { requestId },
+        ConsistentRead: true,
       })
     );
 

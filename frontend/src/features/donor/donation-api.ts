@@ -6,7 +6,7 @@ export type Draft = { donationId: string; draftSecret?: string };
 const draftHeaders = (draft: Draft) => draft.draftSecret ? { 'X-Donation-Draft': draft.draftSecret } : undefined;
 
 export function listDropPoints(signal?: AbortSignal) {
-  return apiFetch<Pick<DropLocation, 'locationId' | 'locationName' | 'active'>[]>('/locations', { signal });
+  return apiFetch<Pick<DropLocation, 'locationId' | 'locationName' | 'active' | 'qrReference'>[]>('/locations', { signal });
 }
 
 export function resolveDropPoint(reference: string, signal?: AbortSignal) {

@@ -6,8 +6,9 @@ import { AdminNgosRepository } from '../../../modules/admin/ngos/admin-ngos.repo
 import { adminNgoIdParamSchema } from '../../../modules/admin/ngos/admin-ngos.schema';
 import { AdminNgosService } from '../../../modules/admin/ngos/admin-ngos.service';
 
-// NgoDirectoryProvider is omitted until Cognito directory integration is wired.
-const adminNgosService = new AdminNgosService(new AdminNgosRepository());
+import { CognitoDirectory } from '../../../modules/admin/directory/cognito-directory';
+
+const adminNgosService = new AdminNgosService(new AdminNgosRepository(), new CognitoDirectory());
 
 /**
  * GET /v1/admin/ngos/{id}

@@ -9,6 +9,8 @@ export type ClothingCategory =
   | 'blankets'
   | 'shawls'
   | 'kids_wear'
+  | 'thermals'
+  | 'socks'
   | 'other';
 
 export type DonationStatus =
@@ -27,6 +29,7 @@ export interface DropLocation {
   qrReference: string;
   landmark: string;
   active: boolean;
+  storageNote?: string;
 }
 
 export interface DonationItem {

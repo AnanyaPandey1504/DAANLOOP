@@ -67,7 +67,7 @@ export class NotificationEventsService {
 
     const eventType = parsedType.data;
     const { entityId, occurredAt } = parsedDetail.data;
-    const recipients = await this.resolveRecipients(eventType, entityId);
+    const recipients = await this.resolveRecipients(eventType, entityId, parsedDetail.data.metadata);
 
     let createdCount = 0;
     const createdAt = occurredAt ?? new Date().toISOString();
@@ -104,9 +104,22 @@ export class NotificationEventsService {
 
   private async resolveRecipients(
     eventType: NotificationEventType,
-    entityId: string
+    entityId: string,
+    metadata?: Record<string, unknown>
   ): Promise<ResolvedRecipient[]> {
     switch (eventType) {
+      case 'DONATION_SUBMITTED': {
+        const volunteers = await this.adminRecipientResolver?.getVolunteerUserIds?.() ?? [];
+        return volunteers.map((userId) => ({ userId, role: 'VOLUNTEER', title: 'New donation', message: 'Donation ' + entityId + ' is ready for collection.', relatedEntityType: 'DONATION' }));
+      }
+      case 'BATCH_ASSIGNED': {
+        if (typeof metadata?.volunteerId !== 'string') return [];
+        return [{ userId: metadata.volunteerId, role: 'VOLUNTEER', title: 'Collection batch assigned', message: 'Collection batch ' + entityId + ' has been assigned to you.', relatedEntityType: 'COLLECTION_BATCH' }];
+      }
+      case 'BATCH_VERIFIED': {
+        const admins = await this.adminRecipientResolver?.getAdminUserIds() ?? [];
+        return admins.map((userId) => ({ userId, role: 'ADMIN', title: 'Stock verified', message: 'Collection batch ' + entityId + ' has been verified.', relatedEntityType: 'COLLECTION_BATCH' }));
+      }
       case 'NGO_REQUEST_SUBMITTED': {
         if (!this.adminRecipientResolver) {
           return [];

@@ -154,21 +154,21 @@ sequenceDiagram
 
 ## 5. EventBridge Event Catalog
 
-All events use source `blanketrun.platform` and carry `{ eventId, eventType, timestamp, correlationId, data }` (never containing donor PII or tracking tokens).
+Implemented events use source `blanket-run` and carry `{ eventId, entityId, occurredAt, metadata }` (never containing donor PII or tracking tokens).
 
 | Event Type (`detail-type`) | Producer | Consumers |
 | :--- | :--- | :--- |
 | `DONATION_SUBMITTED` | Donation Submit Lambda | Notification Lambda (notify volunteers) |
-| `COLLECTION_BATCH_CREATED` | Volunteer Batch Lambda | Notification Lambda (notify assigned volunteer) |
-| `COLLECTION_CONFIRMED` | Volunteer Batch Lambda | Audit/Analytics consumer |
-| `INVENTORY_VERIFIED` | Batch Verify Lambda | Notification Lambda (notify admins) |
+| `BATCH_CREATED` | Volunteer Batch Lambda | Notification Lambda (notify assigned volunteer) |
+| `BATCH_COLLECTED` | Volunteer Batch Lambda | Audit/Analytics consumer |
+| `BATCH_VERIFIED` | Batch Verify Lambda | Notification Lambda (notify admins) |
 | `NGO_REQUEST_SUBMITTED` | NGO Request Lambda | Notification Lambda (notify admins) |
 | `NGO_REQUEST_APPROVED` | Admin Approve Lambda | Notification Lambda (notify NGO) |
 | `NGO_REQUEST_REJECTED` | Admin Reject Lambda | Notification Lambda (notify NGO) |
 | `DELIVERY_ASSIGNED` | Admin Delivery Lambda | Notification Lambda (notify assigned volunteer) |
 | `DELIVERY_DISPATCHED` | Delivery Dispatch Lambda | Notification Lambda (notify NGO) |
 | `DELIVERY_CONFIRMED` | Delivery Confirm Lambda | Notification Lambda (notify admin & volunteer) |
-| `DELIVERY_DISCREPANCY` | Delivery Discrepancy Lambda | Notification Lambda (high-priority alert to admins) |
+| `DELIVERY_DISCREPANCY_REPORTED` | Delivery Discrepancy Lambda | Notification Lambda (high-priority alert to admins) |
 
 ---
 

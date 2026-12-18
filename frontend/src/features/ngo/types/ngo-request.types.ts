@@ -20,6 +20,10 @@ export interface NgoRequestRecord {
   status: NgoRequestStatus;
   requestedAt: string;
   cancelledAt?: string;
+  approvedItems?: RequestedClothingItem[];
+  rejectionReason?: string;
+  approvedAt?: string;
+  deliveryId?: string;
 }
 
 export interface CreateNgoRequestPayload {

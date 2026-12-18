@@ -6,10 +6,16 @@ import { AdminVolunteersRepository } from '../../../modules/admin/volunteers/adm
 import { listAdminVolunteersQuerySchema } from '../../../modules/admin/volunteers/admin-volunteers.schema';
 import { AdminVolunteersService } from '../../../modules/admin/volunteers/admin-volunteers.service';
 
-// VolunteerDirectoryProvider is omitted until Cognito directory integration is wired.
-const adminVolunteersService = new AdminVolunteersService(
-  new AdminVolunteersRepository()
-);
+import { CognitoDirectory } from '../../../modules/admin/directory/cognito-directory';
+import { DynamoDBCollectionRepository } from '../../../repositories/dynamodbCollectionRepository';
+
+const collection = new DynamoDBCollectionRepository();
+const adminVolunteersService = new AdminVolunteersService(new AdminVolunteersRepository(), new CognitoDirectory(), {
+  getVolunteerCollectionMetrics: async (id) => {
+    const batches = await collection.getBatchesByVolunteer(id);
+    return { assignedCollectionBatchesCount: batches.length, completedCollectionsCount: batches.filter((row) => ['VERIFIED', 'PARTIALLY_VERIFIED'].includes(row.status)).length };
+  },
+});
 
 /**
  * GET /v1/admin/volunteers

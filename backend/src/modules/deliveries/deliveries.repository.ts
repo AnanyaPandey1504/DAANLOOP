@@ -74,6 +74,7 @@ export class DeliveriesRepository {
       new GetCommand({
         TableName: tableName,
         Key: { deliveryId },
+        ConsistentRead: true,
       })
     );
 

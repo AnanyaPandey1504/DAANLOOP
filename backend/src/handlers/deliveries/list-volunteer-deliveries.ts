@@ -5,6 +5,7 @@ import { validateWithSchema } from '../../shared/validation';
 import { NgoRequestsRepository } from '../../modules/ngo-requests/ngo-requests.repository';
 import { DeliveriesRepository } from '../../modules/deliveries/deliveries.repository';
 import { listDeliveriesQuerySchema } from '../../modules/deliveries/deliveries.schema';
+import { deliveryView } from '../../modules/deliveries/delivery-view';
 import { DeliveriesService } from '../../modules/deliveries/deliveries.service';
 
 const deliveriesService = new DeliveriesService(
@@ -30,7 +31,7 @@ export async function handler(
         nextToken: query.nextToken,
       }
     );
-    return successResponse(items, 200, {
+    return successResponse(items.map(deliveryView), 200, {
       limit: query.limit ?? 20,
       ...(nextToken ? { nextToken } : {}),
     });

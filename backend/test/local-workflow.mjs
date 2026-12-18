@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 
 process.env.VITE_ENABLE_DEMO_AUTH = 'true';
+process.env.DAANLOOP_LOCAL_DB = ':memory:';
 const frontend = fileURLToPath(new URL('../../frontend/', import.meta.url));
 process.chdir(frontend);
 const server = await createServer({
   root: frontend,
   server: { host: '127.0.0.1', port: 0, watch: null, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] },
 });
 
 try {
@@ -61,7 +63,7 @@ async function checkWorkflow(base) {
   const access = { 'X-Donation-Draft': draft.draftSecret };
   const submitHeaders = { ...access, 'Idempotency-Key': randomUUID() };
   await api(path + '/submit', { method: 'POST', headers: submitHeaders, status: 400 });
-  const bytes = execFileSync('convert', ['-size', '30x20', 'xc:green', '-set', 'comment', 'private metadata', 'jpeg:-']);
+  const bytes = await sharp({ create: { width: 30, height: 20, channels: 3, background: 'green' } }).withExif({ IFD0: { ImageDescription: 'private metadata' } }).jpeg().toBuffer();
   await api(path + '/photo-upload', { body: { contentType: 'image/jpeg', contentLength: bytes.length }, status: 404 });
   let upload = await api(path + '/photo-upload', { headers: access, body: { contentType: 'image/jpeg', contentLength: bytes.length } });
   await api(upload.uploadUrl, { method: 'PUT', raw: Buffer.alloc(bytes.length), headers: { 'Content-Type': 'image/jpeg' }, status: 422 });
@@ -104,7 +106,7 @@ async function checkWorkflow(base) {
   await api(deliveryPath + '/pickup', { ...volunteer, method: 'POST' });
   await api(deliveryPath + '/dispatch', { ...volunteer, method: 'POST' });
   const notifications = await api('/v1/notifications', ngo);
-  const dispatchNotice = notifications.find((entry) => entry.message.includes('in transit'));
+  const dispatchNotice = notifications.find((entry) => entry.message.includes('dispatched'));
   assert.ok(dispatchNotice && !dispatchNotice.read);
   await api('/v1/notifications/' + dispatchNotice.id + '/read', { ...volunteer, method: 'POST', status: 404 });
   await api('/v1/notifications/' + dispatchNotice.id + '/read', { ...ngo, method: 'POST' });

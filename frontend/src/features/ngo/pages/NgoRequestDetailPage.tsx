@@ -44,7 +44,7 @@ export function NgoRequestDetailPage() {
     );
   }
 
-  const canCancel = request.status === 'PENDING';
+  const canCancel = request.status === 'PENDING' || (['APPROVED', 'PARTIALLY_APPROVED'].includes(request.status) && !request.deliveryId);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -122,6 +122,13 @@ export function NgoRequestDetailPage() {
           </ul>
         </div>
 
+        {request.approvedItems && <div>
+          <h2 className="text-sm font-semibold text-pine">Approved items</h2>
+          <ul className="mt-2 divide-y divide-frost rounded-lg border border-frost">{request.approvedItems.map((item) =>
+            <li key={item.category} className="flex justify-between px-4 py-3 text-sm"><span>{item.category.replaceAll('_', ' ')}</span><strong>{item.quantity}</strong></li>)}</ul>
+        </div>}
+        {request.rejectionReason && <p className="portal-error">Rejection reason: {request.rejectionReason}</p>}
+        {request.deliveryId && <Link className="inline-block font-semibold text-verified underline" to="/ngo/deliveries">View delivery</Link>}
         {request.notes && (
           <div>
             <h2 className="text-sm font-semibold text-pine">Notes</h2>
@@ -144,7 +151,7 @@ export function NgoRequestDetailPage() {
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-berry/20 bg-berry-soft p-4">
                 <p className="text-sm font-medium text-rose-900">
-                  Are you sure you want to cancel this pending request? This cannot be undone.
+                  Cancel this request? Any reserved stock will become available again.
                 </p>
                 <div className="flex gap-2">
                   <Button

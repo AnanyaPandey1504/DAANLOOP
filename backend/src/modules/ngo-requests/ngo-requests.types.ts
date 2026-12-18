@@ -38,6 +38,7 @@ export interface NgoRequestRecord {
   rejectedAt?: string;
   rejectedBy?: string;
   cancelledAt?: string;
+  deliveryId?: string;
 }
 
 export interface CreateNgoRequestResult {

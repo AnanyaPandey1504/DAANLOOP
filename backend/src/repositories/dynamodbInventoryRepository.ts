@@ -71,42 +71,24 @@ export class DynamoDBInventoryRepository
     category?: string;
     status?: InventoryStatus;
   }): Promise<InventoryRecord[]> {
-    let records: InventoryRecord[];
-
-    if (filters?.locationId) {
-      const result = await dynamoDBDocumentClient.send(
-        new QueryCommand({
-          TableName: TABLE_NAME,
-          KeyConditionExpression: "PK = :pk",
-          ExpressionAttributeValues: {
-            ":pk": filters.locationId,
-          },
-        })
-      );
-
-      records = (result.Items ?? []) as InventoryRecord[];
-    } else if (filters?.status) {
-      const result = await dynamoDBDocumentClient.send(
-        new QueryCommand({
-          TableName: TABLE_NAME,
-          IndexName: "GSI1",
-          KeyConditionExpression: "GSI1PK = :status",
-          ExpressionAttributeValues: {
-            ":status": filters.status,
-          },
-        })
-      );
-
-      records = (result.Items ?? []) as InventoryRecord[];
-    } else {
-      const result = await dynamoDBDocumentClient.send(
-        new ScanCommand({
-          TableName: TABLE_NAME,
-        })
-      );
-
-      records = (result.Items ?? []) as InventoryRecord[];
-    }
+    const records: InventoryRecord[] = [];
+    let cursor: Record<string, unknown> | undefined;
+    do {
+      const page = cursor ? { ExclusiveStartKey: cursor } : {};
+      const result = filters?.locationId
+        ? await dynamoDBDocumentClient.send(new QueryCommand({
+            TableName: TABLE_NAME, KeyConditionExpression: 'PK = :pk',
+            ExpressionAttributeValues: { ':pk': filters.locationId }, ...page,
+          }))
+        : filters?.status
+          ? await dynamoDBDocumentClient.send(new QueryCommand({
+              TableName: TABLE_NAME, IndexName: 'GSI1', KeyConditionExpression: 'GSI1PK = :status',
+              ExpressionAttributeValues: { ':status': filters.status }, ...page,
+            }))
+          : await dynamoDBDocumentClient.send(new ScanCommand({ TableName: TABLE_NAME, ...page }));
+      records.push(...((result.Items ?? []) as InventoryRecord[]));
+      cursor = result.LastEvaluatedKey;
+    } while (cursor);
 
     return records.filter((record) => {
       if (

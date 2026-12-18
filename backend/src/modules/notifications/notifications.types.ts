@@ -3,6 +3,9 @@ import type { AuditLogEntry } from '../../shared/audit';
 export type NotificationRecipientRole = 'ADMIN' | 'VOLUNTEER' | 'NGO';
 
 export const NOTIFICATION_EVENT_TYPES = [
+  'DONATION_SUBMITTED',
+  'BATCH_ASSIGNED',
+  'BATCH_VERIFIED',
   'NGO_REQUEST_SUBMITTED',
   'NGO_REQUEST_APPROVED',
   'NGO_REQUEST_PARTIALLY_APPROVED',
@@ -16,7 +19,7 @@ export const NOTIFICATION_EVENT_TYPES = [
 
 export type NotificationEventType = (typeof NOTIFICATION_EVENT_TYPES)[number];
 
-export type RelatedEntityType = 'NGO_REQUEST' | 'DELIVERY';
+export type RelatedEntityType = 'NGO_REQUEST' | 'DELIVERY' | 'DONATION' | 'COLLECTION_BATCH';
 
 export interface NotificationRecord {
   recipientUserId: string;
@@ -56,4 +59,5 @@ export interface DomainNotificationEventDetail {
  */
 export interface AdminRecipientResolver {
   getAdminUserIds(): Promise<string[]>;
+  getVolunteerUserIds?(): Promise<string[]>;
 }

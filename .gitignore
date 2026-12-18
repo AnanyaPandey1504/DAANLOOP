@@ -33,3 +33,9 @@ coverage/
 
 # Local task checklist
 /task.md
+
+# Private local SQLite data and tracking secret
+/backend/.local-data/
+
+# DynamoDB Local runtime metadata
+/dynamodb-local-metadata.json

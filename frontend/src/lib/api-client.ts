@@ -37,7 +37,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     ...(headers as Record<string, string> | undefined),
   };
 
-  if (token && (!token.startsWith('local-demo-') || API_BASE_URL === '/v1')) {
+  if (token && (!token.startsWith('local-demo-') && !token.startsWith('local-session-') || API_BASE_URL === '/v1')) {
     requestHeaders.Authorization = `Bearer ${token}`;
   }
   if (idempotencyKey) {

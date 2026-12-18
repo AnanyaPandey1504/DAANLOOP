@@ -1,0 +1,473 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/v1/health",
+      "handler": "handlers/health.handler",
+      "roles": []
+    },
+    {
+      "method": "GET",
+      "path": "/v1/locations",
+      "handler": "handlers/donations/index.listLocations",
+      "roles": []
+    },
+    {
+      "method": "GET",
+      "path": "/v1/locations/resolve/{qrReference}",
+      "handler": "handlers/donations/index.resolveLocation",
+      "roles": []
+    },
+    {
+      "method": "POST",
+      "path": "/v1/donations",
+      "handler": "handlers/donations/index.createDonation",
+      "roles": []
+    },
+    {
+      "method": "POST",
+      "path": "/v1/donations/{id}/photo-upload",
+      "handler": "handlers/donations/index.photoUpload",
+      "roles": []
+    },
+    {
+      "method": "POST",
+      "path": "/v1/donations/{id}/submit",
+      "handler": "handlers/donations/index.submitDonation",
+      "roles": []
+    },
+    {
+      "method": "POST",
+      "path": "/v1/donations/track",
+      "handler": "handlers/donations/index.trackDonation",
+      "roles": []
+    },
+    {
+      "method": "GET",
+      "path": "/v1/volunteers/me",
+      "handler": "handlers/volunteers/index.profile",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/volunteers/tasks",
+      "handler": "handlers/volunteers/index.tasks",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/volunteers/pending-donations",
+      "handler": "handlers/volunteers/index.pendingDonations",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/volunteers/donations/{id}",
+      "handler": "handlers/volunteers/index.donationDetails",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/volunteers/donations/{id}/photo",
+      "handler": "handlers/volunteers/index.photoRead",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/collection-batches",
+      "handler": "handlers/volunteers/index.createBatch",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/collection-batches/{id}/assign",
+      "handler": "handlers/volunteers/index.assignBatch",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/collection-batches/{id}/collect",
+      "handler": "handlers/volunteers/index.collectBatch",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/collection-batches/{id}/verify",
+      "handler": "handlers/volunteers/index.verifyBatch",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/inventory",
+      "handler": "handlers/inventory.list",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/inventory/summary",
+      "handler": "handlers/inventory.summary",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/inventory/locations",
+      "handler": "handlers/inventory.locations",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ngos/me",
+      "handler": "handlers/ngos/index.profile",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ngos/inventory",
+      "handler": "handlers/ngos/index.inventory",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ngos/requests",
+      "handler": "handlers/ngo-requests/create-ngo-request.handler",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ngos/requests",
+      "handler": "handlers/ngo-requests/list-ngo-requests.handler",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ngos/requests/{id}",
+      "handler": "handlers/ngo-requests/get-ngo-request.handler",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ngos/requests/{id}/cancel",
+      "handler": "handlers/ngo-requests/cancel-ngo-request.handler",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/dashboard",
+      "handler": "handlers/admin/dashboard/get-admin-dashboard.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/requests",
+      "handler": "handlers/admin/operations.requests",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/requests/{id}",
+      "handler": "handlers/admin/operations.requests",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/audit",
+      "handler": "handlers/admin/operations.audits",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/analytics",
+      "handler": "handlers/admin/operations.analytics",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/admin/inventory/{category}",
+      "handler": "handlers/admin/operations.adjustInventory",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/admin/locations/{id}",
+      "handler": "handlers/admin/operations.updateLocation",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/donations",
+      "handler": "handlers/admin/donations/list-admin-donations.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/donations/{id}",
+      "handler": "handlers/admin/donations/get-admin-donation.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/ngos",
+      "handler": "handlers/admin/ngos/list-admin-ngos.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/ngos/{id}",
+      "handler": "handlers/admin/ngos/get-admin-ngo.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/ngos",
+      "handler": "handlers/admin/directory/index.createNgo",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/admin/ngos/{id}",
+      "handler": "handlers/admin/directory/index.updateNgo",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/volunteers",
+      "handler": "handlers/admin/volunteers/list-admin-volunteers.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/volunteers/{id}",
+      "handler": "handlers/admin/volunteers/get-admin-volunteer.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/volunteers",
+      "handler": "handlers/admin/directory/index.createVolunteer",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/admin/volunteers/{id}",
+      "handler": "handlers/admin/directory/index.updateVolunteer",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/requests/{id}/approve",
+      "handler": "handlers/admin-requests/approve-ngo-request.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/requests/{id}/reject",
+      "handler": "handlers/admin-requests/reject-ngo-request.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/deliveries",
+      "handler": "handlers/deliveries/create-delivery.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/deliveries",
+      "handler": "handlers/deliveries/list-admin-deliveries.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/deliveries/{id}/assign",
+      "handler": "handlers/deliveries/assign-delivery.handler",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/volunteers/deliveries",
+      "handler": "handlers/deliveries/list-volunteer-deliveries.handler",
+      "roles": [
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/volunteers/deliveries/{id}/pickup",
+      "handler": "handlers/deliveries/pickup-delivery.handler",
+      "roles": [
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/volunteers/deliveries/{id}/dispatch",
+      "handler": "handlers/deliveries/dispatch-delivery.handler",
+      "roles": [
+        "VOLUNTEER"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ngos/deliveries",
+      "handler": "handlers/deliveries/list-ngo-deliveries.handler",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ngos/deliveries/{id}",
+      "handler": "handlers/deliveries/get-ngo-delivery.handler",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ngos/deliveries/{id}/confirm",
+      "handler": "handlers/deliveries/confirm-delivery.handler",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ngos/deliveries/{id}/discrepancy",
+      "handler": "handlers/deliveries/report-delivery-discrepancy.handler",
+      "roles": [
+        "NGO"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/notifications",
+      "handler": "handlers/notifications/list-notifications.handler",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER",
+        "NGO"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/notifications/{id}/read",
+      "handler": "handlers/notifications/mark-notification-read.handler",
+      "roles": [
+        "ADMIN",
+        "VOLUNTEER",
+        "NGO"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/admin/locations/{id}/rotate-qr",
+      "handler": "handlers/admin/operations.rotateLocationQr",
+      "roles": [
+        "ADMIN"
+      ]
+    }
+  ],
+  "eventConsumers": [
+    {
+      "source": "blanket-run",
+      "handler": "handlers/notifications/process-notification-event.handler"
+    },
+    {
+      "source": "aws.events",
+      "schedule": "rate(5 minutes)",
+      "handler": "handlers/notifications/retry-events.handler"
+    }
+  ]
+}

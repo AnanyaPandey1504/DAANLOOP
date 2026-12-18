@@ -10,7 +10,11 @@ let docClient: DynamoDBDocumentClient | null = null;
 export function getDynamoDbClient(): DynamoDBDocumentClient {
   if (!docClient) {
     const { AWS_REGION } = getEnv();
-    const client = new DynamoDBClient({ region: AWS_REGION });
+    const endpoint = process.env.DYNAMODB_ENDPOINT;
+    const client = new DynamoDBClient({
+      region: AWS_REGION,
+      ...(endpoint ? { endpoint, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } } : {}),
+    });
     docClient = DynamoDBDocumentClient.from(client, {
       marshallOptions: {
         removeUndefinedValues: true,

@@ -30,26 +30,60 @@ Donors scan a location-bound QR code, declare items, attach a mandatory photogra
 
 ## Run the local workflow
 
-Use Node.js 22 or newer, install the workspace dependencies, and ensure ImageMagick's `convert` command is available for server-side photo processing.
+Use Node.js 22.13 or newer (Node.js 24 recommended). Photo processing uses the installed Sharp dependency.
 
 ```sh
-npm install
-cd frontend
+npm ci
 VITE_ENABLE_DEMO_AUTH=true npm run dev
 ```
 
-Open the URL printed by Vite (normally `http://localhost:5173`). Leave `VITE_API_BASE_URL` unset to use the same-origin local API. Staff sign-in at `/login` offers Volunteer, Admin and NGO demo roles on loopback. All roles share the dev server's in-memory inventory, requests and deliveries. Restarting Vite clears them, along with donations, photos and tracking tokens.
+Open the URL printed by Vite (normally `http://localhost:5173`). Leave `VITE_API_BASE_URL` unset or set it to `/v1` for the local API. Staff sign-in at `/login` offers Volunteer, Admin and NGO demo roles on loopback. Admins can also create individual local accounts, pause/resume them, and assign batches and deliveries to particular volunteers.
 
-1. Open a drop point on the landing page. Declare four blankets, attach a JPEG/PNG/WebP photo, and submit. Copy the Donation ID and private tracking token and check them at `/track`.
+The local API uses SQLite at `backend/.local-data/blanket-run.sqlite`. Donations, sanitized photos, hashed tracking credentials, staff accounts, inventory, requests, deliveries, notifications and audits survive a restart. The database and its local tracking secret are Git-ignored. Set `DAANLOOP_LOCAL_DB` to another file for an independent workspace.
+
+1. Open a drop point on the landing page or scan a QR at `/donate`. Declare four blankets, attach a JPEG/PNG/WebP photo, and submit. Copy the Donation ID and private tracking token and check them at `/track`.
 2. Sign in as the demo volunteer. Select the matching drop point, view the sanitized photo, create a batch, assign it, collect it, and verify the usable items.
 3. Sign in as the demo NGO. Browse the now-available stock, then request two blankets.
-4. Sign in as the demo admin. Approve the request and assign the delivery to the demo volunteer.
+4. Sign in as admin. Approve the request and assign the delivery to a volunteer. Inspect stock by collection location, set its actual storage room or shelf, and review audits and analytics.
 5. As the demo volunteer, confirm pickup and dispatch. As the demo NGO, open **Deliveries** and confirm receipt. If an item is missing, reduce the received quantity and enter a discrepancy note.
 6. Track the donation again with the original receipt to see its verification status.
 
 For a QR code, open **Admin → Directory → Drop points → Show QR**. By default it points to the current browser origin. For a phone on the same network, start Vite with `-- --host 0.0.0.0` and set `VITE_DONATION_QR_ORIGIN` to the laptop's reachable LAN origin, including the Vite port. Open the admin portal through localhost to access demo sign-in.
 
-From the repository root, run `npm run test:local` to check the HTTP workflow, authorization, photo sanitization and duplicate-safe operations. The AWS architecture below describes the deployment target. The local workflow uses a Vite middleware and in-memory storage.
+The camera scanner requires a secure browser context. The phone's native QR camera and the QR reference field also work. Replacing a QR in the admin portal invalidates the previous printed code.
+
+### Independent local backend
+
+The normal development command runs the frontend and API together. To run them separately, use two terminals.
+
+```sh
+DAANLOOP_LOCAL_DEMO=true npm run dev:backend
+DAANLOOP_BACKEND_ORIGIN=http://127.0.0.1:3001 VITE_ENABLE_DEMO_AUTH=true npm run dev
+```
+
+### Verification
+
+```sh
+npm run build:frontend
+npm --workspace backend run typecheck
+npm --workspace backend test
+npm run test:local
+npm run verify:routes
+```
+
+To test against [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html), start the emulator on localhost and run:
+
+```sh
+DYNAMODB_ENDPOINT=http://127.0.0.1:8000 npm run test:dynamodb
+```
+
+The test creates isolated temporary tables only on localhost and deletes them when finished.
+
+### AWS handoff
+
+The Lambda code, [API route manifest](infrastructure/api-routes.json) and [table schemas](infrastructure/table-schemas.json) are available for deployment integration. The next phase must provision private S3, Secrets Manager, Cognito, API Gateway, DynamoDB, EventBridge, SQS, CloudWatch and least-privilege IAM, configure environment variables and retention policies, and verify the live services. The Cognito redirect URI is `/auth/callback` and the logout URI is `/login`.
+
+The local workflow creates no AWS resources.
 
 ---
 

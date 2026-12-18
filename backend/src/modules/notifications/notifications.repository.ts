@@ -105,20 +105,19 @@ export class NotificationsRepository {
     const tableName = requireEnv('NOTIFICATIONS_TABLE');
     const client = getDynamoDbClient();
 
-    const lookup = await client.send(
-      new QueryCommand({
-        TableName: tableName,
-        KeyConditionExpression: 'recipientUserId = :recipientUserId',
+    let existing: NotificationRecord | undefined;
+    let cursor: Record<string, unknown> | undefined;
+    do {
+      const lookup = await client.send(new QueryCommand({
+        TableName: tableName, KeyConditionExpression: 'recipientUserId = :recipientUserId',
         FilterExpression: 'notificationId = :notificationId',
-        ExpressionAttributeValues: {
-          ':recipientUserId': recipientUserId,
-          ':notificationId': notificationId,
-        },
-        Limit: 1,
-      })
-    );
+        ExpressionAttributeValues: { ':recipientUserId': recipientUserId, ':notificationId': notificationId },
+        ...(cursor ? { ExclusiveStartKey: cursor } : {}),
+      }));
+      existing = lookup.Items?.[0] as NotificationRecord | undefined;
+      cursor = lookup.LastEvaluatedKey;
+    } while (!existing && cursor);
 
-    const existing = (lookup.Items?.[0] as NotificationRecord | undefined) ?? null;
     if (!existing) {
       throw new NotFoundError('Notification not found');
     }

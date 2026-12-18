@@ -2,12 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createDonations } from './donations';
 import { fail, LocalRequest, reply, replyError } from './http';
 import { createOperations } from './operations';
+import { LocalDatabase } from './database';
+import type { AuditLogEntry } from '../shared/audit';
 
-export function createLocalApi(enableDemoStaff: boolean) {
-  const donations = createDonations();
-  const operations = createOperations(donations);
+export function createLocalApi(enableDemoStaff: boolean, databasePath: string) {
+  const database = new LocalDatabase(databasePath);
   const recent = new Map<string, { count: number; expiresAt: number }>();
-  return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+  const middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (!url.pathname.startsWith('/v1/')) return next();
     void (async () => {
@@ -22,19 +23,42 @@ export function createLocalApi(enableDemoStaff: boolean) {
       const window = recent.get(source) ?? { count: 0, expiresAt: now + 60_000 };
       recent.set(source, window);
       if (++window.count > 180) return fail(429, 'Too many requests. Try again in a minute.');
-      const result = await donations.handle(ctx);
-      if (result !== undefined) return reply(res, { data: result });
-      const isLoopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(source);
-      if (enableDemoStaff && isLoopback) {
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        const staffData = await operations(ctx);
-        if (res.writableEnded) return;
-        if (staffData !== undefined) return reply(res, { data: staffData });
+      // Read the bounded request before locking the database so a slow client cannot block other operations.
+      if (ctx.method === 'POST' || ctx.method === 'PATCH' || ctx.method === 'PUT') {
+        await ctx.read(ctx.method === 'PUT' ? 5 * 1024 * 1024 : 32_768);
       }
-      return fail(404, 'This API route is unavailable.');
+      const result = await database.transaction(async () => {
+        const audits = database.table<AuditLogEntry>('AuditLogs');
+        const donations = createDonations(database, audits);
+        if (ctx.method === 'GET' && ctx.parts[0] === 'health') return { status: 'ok', storage: 'sqlite' };
+        const existingAuditIds = new Set(audits.keys());
+        const data = await donations.handle(ctx);
+        if (data !== undefined) {
+          const newEntries = [...audits.values()].filter((entry) => !existingAuditIds.has(entry.auditId) && entry.action === 'DONATION_SUBMITTED');
+          if (newEntries.length) {
+            const operations = createOperations(database, donations, audits);
+            for (const entry of newEntries) await operations.processAudit(entry);
+          }
+          return data;
+        }
+        const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(source);
+        if (enableDemoStaff && loopback) {
+          const result = await createOperations(database, donations, audits).handle(ctx);
+          if (result !== undefined) return result;
+        }
+        return fail(404, 'This API route is unavailable.');
+      });
+      if (ctx.binary) {
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(ctx.binary);
+      } else {
+        reply(res, { data: result, ...(ctx.meta ? { meta: ctx.meta } : {}) });
+      }
     })().catch((error) => {
       if (!res.writableEnded) replyError(res, error);
     });
   };
+  return { middleware, close: () => database.close() };
 }

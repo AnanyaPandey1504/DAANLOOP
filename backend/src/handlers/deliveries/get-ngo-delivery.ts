@@ -5,6 +5,7 @@ import { validateWithSchema } from '../../shared/validation';
 import { NgoRequestsRepository } from '../../modules/ngo-requests/ngo-requests.repository';
 import { DeliveriesRepository } from '../../modules/deliveries/deliveries.repository';
 import { deliveryIdParamSchema } from '../../modules/deliveries/deliveries.schema';
+import { deliveryView } from '../../modules/deliveries/delivery-view';
 import { DeliveriesService } from '../../modules/deliveries/deliveries.service';
 
 const deliveriesService = new DeliveriesService(
@@ -24,7 +25,7 @@ export async function handler(
       'Invalid path parameters'
     );
     const delivery = await deliveriesService.getNgoDelivery(auth.userId, id);
-    return successResponse(delivery, 200);
+    return successResponse(deliveryView(delivery), 200);
   } catch (err) {
     return errorResponse(err);
   }

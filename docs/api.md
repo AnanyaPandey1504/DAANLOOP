@@ -4,6 +4,8 @@
 
 ---
 
+The implemented deployment routes are listed in [api-routes.json](../infrastructure/api-routes.json). The local API uses the same workflow paths.
+
 ## 1. Global Conventions
 
 - **Base Path:** `/v1`
@@ -11,9 +13,9 @@
 - **Authentication:** `Authorization: Bearer <Cognito_ID_or_Access_JWT>` for all protected endpoints. Anonymous donor endpoints require no auth header.
 - **Idempotency:** Required via `Idempotency-Key: <UUIDv4>` header on:
   - `POST /v1/donations/{id}/submit`
-  - `PATCH /v1/volunteer/batches/{id}/verify`
-  - `PATCH /v1/admin/ngo-requests/{id}/approve`
-  - `PATCH /v1/deliveries/{id}/confirm`
+  - `POST /v1/collection-batches/{id}/verify`
+  - `POST /v1/admin/requests/{id}/approve`
+  - `POST /v1/ngos/deliveries/{id}/confirm`
 - **Validation:** All inputs validated with **Zod**; unknown fields stripped or rejected.
 
 ### Controlled Clothing Categories
@@ -105,13 +107,14 @@ Creates a `DRAFT` donation (TTL: 2 hours).
   "data": {
     "donationId": "D-8F31A2C4",
     "locationId": "LOC-01",
-    "status": "DRAFT"
+    "status": "DRAFT",
+    "draftSecret": "opaque-draft-credential"
   }
 }
 ```
 
 ### `POST /v1/donations/{id}/photo-upload`
-Generates a short-lived presigned S3 upload URL for a `DRAFT` donation.
+Send the draft secret in the X-Donation-Draft header for upload authorization and final submission. Generates a short-lived presigned S3 upload URL for a `DRAFT` donation.
 - **Request:**
 ```json
 {
@@ -131,7 +134,7 @@ Generates a short-lived presigned S3 upload URL for a `DRAFT` donation.
 ```
 
 ### `POST /v1/donations/{id}/submit`
-Finalizes a `DRAFT` donation after verifying the S3 photo exists.
+Finalizes a `DRAFT` donation after validating and sanitizing the uploaded image.
 - **Headers:** `Idempotency-Key` (required)
 - **Response `200`:** *(Note: `trackingToken` is returned **once** and never stored in plaintext)*
 ```json
@@ -177,33 +180,32 @@ Tracks an anonymous donation using its private token (body-only; never logged).
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `GET` | `/v1/volunteer/me` | Current volunteer profile |
-| `GET` | `/v1/volunteer/tasks` | Assigned collection batches & delivery tasks |
-| `GET` | `/v1/volunteer/donations/pending?locationId=LOC-01` | Pending donations + category totals aggregated by location |
-| `GET` | `/v1/volunteer/donations/{id}` | Donation details + short-lived presigned photo view URL |
-| `POST` | `/v1/volunteer/batches` | Create a collection batch for a `locationId` with `donationIds[]` |
-| `PATCH` | `/v1/volunteer/batches/{id}/assign` | Assign or claim a collection batch |
-| `PATCH` | `/v1/volunteer/batches/{id}/collect` | Confirm physical collection (`COLLECTED`) |
-| `PATCH` | `/v1/volunteer/batches/{id}/verify` | Submit verified usable & rejected quantities (`Idempotency-Key` required) |
+| `GET` | `/v1/volunteers/me` | Current volunteer profile |
+| `GET` | `/v1/volunteers/tasks` | Assigned collection batches & delivery tasks |
+| `GET` | `/v1/volunteers/pending-donations?locationId=LOC-01` | Pending donations + category totals aggregated by location |
+| `GET` | `/v1/volunteers/donations/{id}` | Donation details + short-lived presigned photo view URL |
+| `POST` | `/v1/collection-batches` | Create a collection batch for a `locationId` with `donationIds[]` |
+| `POST` | `/v1/collection-batches/{id}/assign` | Assign or claim a collection batch |
+| `POST` | `/v1/collection-batches/{id}/collect` | Confirm physical collection (`COLLECTED`) |
+| `POST` | `/v1/collection-batches/{id}/verify` | Submit verified usable & rejected quantities (`Idempotency-Key` required) |
 
-### Example: `PATCH /v1/volunteer/batches/{id}/verify`
+### Example: `POST /v1/collection-batches/{id}/verify`
 - **Headers:** `Idempotency-Key` (required)
 - **Request:**
 ```json
 {
-  "verifiedItems": [
-    { "category": "jeans", "quantity": 4 },
-    { "category": "shirts", "quantity": 4 },
-    { "category": "sweaters", "quantity": 2 }
-  ],
-  "rejectedItems": [
-    { "category": "jeans", "quantity": 1, "reason": "torn" },
-    { "category": "sweaters", "quantity": 1, "reason": "damaged" }
-  ],
-  "notes": "Bulk verified at Girls' Hostel drop point"
+  "donations": [
+    {
+      "donationId": "D-8F31A2C4",
+      "items": [
+        { "category": "jeans", "quantity": 4, "rejected": 1, "reason": "torn" },
+        { "category": "sweaters", "quantity": 2, "rejected": 0 }
+      ]
+    }
+  ]
 }
 ```
-- **Behavior:** Atomically updates batch status, marks linked donations `VERIFIED`/`PARTIALLY_VERIFIED`/`COMPLETED`, increments `Inventory.verifiedQuantity` and `Inventory.availableQuantity` by `verifiedItems` only, writes an `AuditLog`, and emits `INVENTORY_VERIFIED`.
+- **Behavior:** Atomically updates batch status, marks linked donations `VERIFIED`/`PARTIALLY_VERIFIED`/`COMPLETED`, credits only usable quantities to the location-specific AVAILABLE stock, writes an `AuditLog`, and emits `INVENTORY_VERIFIED`.
 
 ---
 
@@ -214,7 +216,7 @@ Tracks an anonymous donation using its private token (body-only; never logged).
 | `GET` | `/v1/inventory` | `ADMIN`, `VOLUNTEER` | Full inventory breakdown (verified, available, reserved, pickedUp, inTransit, delivered) |
 | `GET` | `/v1/inventory/summary` | `ADMIN`, `VOLUNTEER` | Category-wise totals |
 | `GET` | `/v1/inventory/locations` | `ADMIN`, `VOLUNTEER` | Location-wise verified contribution stats |
-| `PATCH` | `/v1/inventory/{category}` | `ADMIN` | Controlled manual stock adjustment (requires `reason`, recorded in `AuditLogs`) |
+| `PATCH` | `/v1/admin/inventory/{category}` | `ADMIN` | Controlled manual stock adjustment (requires `reason`, recorded in `AuditLogs`) |
 
 ---
 
@@ -222,12 +224,12 @@ Tracks an anonymous donation using its private token (body-only; never logged).
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `GET` | `/v1/ngo/profile` | Current NGO profile |
-| `GET` | `/v1/ngo/inventory` | Verified `AVAILABLE` inventory only (hides unverified/internal metrics) |
-| `POST` | `/v1/ngo-requests` | Submit clothing request (`requestedItems[]`, optional `urgent: boolean`, `notes`) |
-| `GET` | `/v1/ngo-requests` | List own NGO requests (admins see all) |
-| `GET` | `/v1/ngo-requests/{id}` | Request detail (ownership-checked) |
-| `PATCH` | `/v1/ngo-requests/{id}/cancel` | Cancel pending or pre-dispatch approved request (atomically releases reserved stock if approved) |
+| `GET` | `/v1/ngos/me` | Current NGO profile |
+| `GET` | `/v1/ngos/inventory` | Verified `AVAILABLE` inventory only (hides unverified/internal metrics) |
+| `POST` | `/v1/ngos/requests` | Submit clothing request (`requestedItems[]`, optional `urgent: boolean`, `notes`) |
+| `GET` | `/v1/ngos/requests` | List own NGO requests (admins see all) |
+| `GET` | `/v1/ngos/requests/{id}` | Request detail (ownership-checked) |
+| `POST` | `/v1/ngos/requests/{id}/cancel` | Cancel pending or approved request before delivery creation (atomically releases reserved stock if approved) |
 
 ---
 
@@ -242,8 +244,8 @@ Tracks an anonymous donation using its private token (body-only; never logged).
 | `GET` | `/v1/admin/ngos` | List NGOs |
 | `POST` | `/v1/admin/ngos` | Register/approve NGO in Cognito (`NGO` group) |
 | `PATCH` | `/v1/admin/locations/{id}/rotate-qr` | Rotate `qrReference` for a drop location |
-| `PATCH` | `/v1/admin/ngo-requests/{id}/approve` | Approve or partially approve (`Idempotency-Key` required); atomically reserves stock |
-| `PATCH` | `/v1/admin/ngo-requests/{id}/reject` | Reject request with reason |
+| `POST` | `/v1/admin/requests/{id}/approve` | Approve or partially approve (`Idempotency-Key` required); atomically reserves stock |
+| `POST` | `/v1/admin/requests/{id}/reject` | Reject request with reason |
 | `POST` | `/v1/admin/deliveries` | Create delivery task from an approved request and assign a volunteer |
 | `GET` | `/v1/admin/audit` | Query audit timeline (filterable by `entityType`, `entityId`, `performedBy`) |
 | `GET` | `/v1/admin/analytics` | Impact & efficiency analytics |
@@ -254,12 +256,12 @@ Tracks an anonymous donation using its private token (body-only; never logged).
 
 | Method | Endpoint | Roles | Purpose |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/v1/deliveries` | Scoped by role | Volunteer sees assigned; NGO sees own; Admin sees all |
-| `GET` | `/v1/deliveries/{id}` | Scoped by role | Delivery details |
-| `PATCH` | `/v1/deliveries/{id}/pickup` | Assigned `VOLUNTEER`, `ADMIN` | Confirm pickup of reserved stock (`RESERVED` → `PICKED_UP`) |
-| `PATCH` | `/v1/deliveries/{id}/dispatch` | Assigned `VOLUNTEER`, `ADMIN` | Mark in transit (`PICKED_UP` → `IN_TRANSIT`) |
-| `PATCH` | `/v1/deliveries/{id}/confirm` | Owning `NGO`, `ADMIN` | Confirm receipt (`Idempotency-Key` required; `IN_TRANSIT` → `DELIVERED`, completes NGO request) |
-| `PATCH` | `/v1/deliveries/{id}/discrepancy` | Owning `NGO`, `ADMIN` | Flag quantity/condition mismatch; alerts admins for reconciliation |
+| `GET` | `/v1/volunteers/deliveries`, `/v1/ngos/deliveries`, `/v1/admin/deliveries` | Scoped by role | Volunteer sees assigned; NGO sees own; Admin sees all |
+| `GET` | `/v1/ngos/deliveries/{id}` | Owning NGO | Delivery details |
+| `POST` | `/v1/volunteers/deliveries/{id}/pickup` | Assigned `VOLUNTEER`, `ADMIN` | Confirm pickup of reserved stock (`RESERVED` → `PICKED_UP`) |
+| `POST` | `/v1/volunteers/deliveries/{id}/dispatch` | Assigned `VOLUNTEER`, `ADMIN` | Mark in transit (`PICKED_UP` → `IN_TRANSIT`) |
+| `POST` | `/v1/ngos/deliveries/{id}/confirm` | Owning `NGO`, `ADMIN` | Confirm receipt (`Idempotency-Key` required; `IN_TRANSIT` → `DELIVERED`, completes NGO request) |
+| `POST` | `/v1/ngos/deliveries/{id}/discrepancy` | Owning `NGO`, `ADMIN` | Flag quantity/condition mismatch; alerts admins for reconciliation |
 
 ---
 

@@ -8,6 +8,10 @@ import {
   assignDeliveryBodySchema,
   deliveryIdParamSchema,
 } from '../../modules/deliveries/deliveries.schema';
+import { CognitoDirectory } from '../../modules/admin/directory/cognito-directory';
+import { persistAudit, publishAuditEvent } from '../../shared/audit-repository';
+import { deliveryView } from '../../modules/deliveries/delivery-view';
+import { ValidationError } from '../../shared/errors';
 import { DeliveriesService } from '../../modules/deliveries/deliveries.service';
 
 const deliveriesService = new DeliveriesService(
@@ -27,12 +31,15 @@ export async function handler(
       'Invalid path parameters'
     );
     const { volunteerId } = parseJsonBody(event, assignDeliveryBodySchema);
-    const { delivery } = await deliveriesService.assignVolunteer(
+    if (!(await new CognitoDirectory().find('VOLUNTEER', volunteerId))?.active) throw new ValidationError('Choose an active volunteer.');
+    const { delivery, auditLog } = await deliveriesService.assignVolunteer(
       auth.userId,
       id,
       volunteerId
     );
-    return successResponse(delivery, 200);
+    await persistAudit(auditLog);
+    await publishAuditEvent(auditLog);
+    return successResponse(deliveryView(delivery), 200);
   } catch (err) {
     return errorResponse(err);
   }

@@ -1,346 +1,430 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { category, type Item, type createDonations } from './donations';
+import { canonicalJson } from '../shared/canonical-json';
+import { type createDonations } from './donations';
 import { fail, type LocalRequest } from './http';
-
-const roles = ['ADMIN', 'VOLUNTEER', 'NGO'] as const;
-const demoNgoId = 'demo-ngo-sub-001';
-const stockCategory = z.enum([...category.options, 'thermals', 'socks']);
-type StockCategory = z.infer<typeof stockCategory>;
-type StockItem = { category: StockCategory; quantity: number };
-type Stock = Record<'available' | 'reserved' | 'pickedUp' | 'inTransit' | 'delivered' | 'missing', number>;
-type RequestStatus = 'PENDING' | 'APPROVED' | 'PARTIALLY_APPROVED' | 'REJECTED' | 'CANCELLED' | 'COMPLETED';
-interface RequestRecord {
-  requestId: string;
-  ngoId: string;
-  requestedItems: { category: string; quantity: number }[];
-  approvedItems?: StockItem[];
-  status: RequestStatus;
-  urgent: boolean;
-  notes?: string;
-  requestedAt: string;
-  cancelledAt?: string;
-}
-interface Batch {
-  id: string;
-  locationId: string;
-  donationIds: string[];
-  donations: { donationId: string; declaredItems: Item[] }[];
-  assigned: boolean;
-  status: 'CREATED' | 'COLLECTED' | 'VERIFIED';
-  verification?: (Item & { rejected: number; reason?: string })[];
-}
-interface Delivery {
-  id: string;
-  requestId: string;
-  items: StockItem[];
-  status: 'ASSIGNED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED';
-  received?: StockItem[];
-  discrepancy?: string;
-}
+import { createAccounts, demoAccountId } from './accounts';
+import { createInventory, requestCategories, stockName } from './inventory';
+import { LocalCollectionRepository, LocalNgoRequestsRepository, LocalDeliveriesRepository, LocalNotificationsRepository } from './repositories';
+import type { LocalDatabase } from './database';
+import { buildAuditLogItem, type AuditLogEntry } from '../shared/audit';
+import type { UserRole } from '../shared/auth';
+import type { CollectionBatch } from '../types/collection.types';
+import { CollectionService } from '../services/collectionService';
+import { createCollectionBatchSchema } from '../validators/collectionValidators';
+import { NgoRequestsService } from '../modules/ngo-requests/ngo-requests.service';
+import { createNgoRequestSchema, listNgoRequestsQuerySchema } from '../modules/ngo-requests/ngo-requests.schema';
+import type { NgoRequestRecord } from '../modules/ngo-requests/ngo-requests.types';
+import { AdminRequestsService } from '../modules/admin-requests/admin-requests.service';
+import { approveNgoRequestBodySchema, rejectNgoRequestBodySchema } from '../modules/admin-requests/admin-requests.schema';
+import { DeliveriesService } from '../modules/deliveries/deliveries.service';
+import { deliveryView } from '../modules/deliveries/delivery-view';
+import type { DeliveryRecord, DeliveryMutationResult } from '../modules/deliveries/deliveries.types';
+import { reportDiscrepancyBodySchema } from '../modules/deliveries/deliveries.schema';
+import { NotificationsService } from '../modules/notifications/notifications.service';
+import { NotificationEventsService } from '../modules/notifications/notification-events.service';
+import { NOTIFICATION_EVENT_TYPES, type NotificationRecord } from '../modules/notifications/notifications.types';
+import { listNotificationsQuerySchema } from '../modules/notifications/notifications.schema';
 
 const id = z.string().min(1).max(100);
-const checkedItem = z.object({ category, quantity: z.number().int().nonnegative(), rejected: z.number().int().nonnegative(), reason: z.string().trim().max(200).optional() });
-const verificationInput = z.object({
-  donations: z.array(z.object({ donationId: id, items: z.array(checkedItem).min(1).max(category.options.length) })).min(1).max(100),
-});
+import { donationInspectionSchema as verificationInput } from '../validators/donation-inspections';
 
-const requestCategories = stockCategory.options.map((name) => name === 'jackets' ? 'WINTER_JACKETS' : name.toUpperCase());
-const requestCategory = z.string().refine((name) => requestCategories.includes(name), 'Choose a supported clothing category.');
-const stockName = (name: string) => stockCategory.parse(name === 'WINTER_JACKETS' ? 'jackets' : name.toLowerCase());
+type LocalBatch = CollectionBatch;
+const approvalInput = z.union([approveNgoRequestBodySchema, z.object({ quantities: z.array(z.number().int().nonnegative()) })]);
+const confirmInput = z.object({ quantities: z.array(z.number().int().nonnegative()).optional(), discrepancy: z.string().trim().max(500).optional() });
 
-export function createOperations(donations: ReturnType<typeof createDonations>) {
+export function createOperations(database: LocalDatabase, donations: ReturnType<typeof createDonations>, audits: Map<string, AuditLogEntry>) {
   const { locations } = donations;
-  const inventory = new Map<StockCategory, Stock>(stockCategory.options.map((name) => [name, { available: 0, reserved: 0, pickedUp: 0, inTransit: 0, delivered: 0, missing: 0 }]));
-  const directory = {
-    VOLUNTEER: { name: 'Demo volunteer', active: true },
-    NGO: { name: 'Demo NGO', active: true },
-  };
-  const notifications: { id: string; recipient: 'VOLUNTEER' | 'NGO'; message: string; read: boolean; createdAt: string }[] = [];
-  const notify = (recipient: 'VOLUNTEER' | 'NGO', message: string) => {
-    notifications.push({ id: randomUUID(), recipient, message, read: false, createdAt: new Date().toISOString() });
-  };
-  const requests = new Map<string, RequestRecord>();
-  const batches = new Map<string, Batch>();
-  const deliveries = new Map<string, Delivery>();
-  const audits: { action: string; subject: string; role: string; at: string }[] = [];
-  const completed = new Map<string, { route: string; input: string; result: unknown }>();
+  const accounts = createAccounts(database);
+  const inventory = createInventory(database, locations.map((location) => location.locationId));
+  const requests = database.table<NgoRequestRecord>('NgoRequests');
+  const batches = database.table<LocalBatch>('CollectionBatches');
+  const deliveries = database.table<DeliveryRecord>('Deliveries');
+  const notifications = database.table<NotificationRecord>('Notifications');
+  const completed = database.table<{ route: string; input: string; result: unknown }>('IdempotencyKeys');
+  const collectionRepository = new LocalCollectionRepository(batches, donations.records);
+  const collection = new CollectionService(collectionRepository, collectionRepository);
+  const ngoRepository = new LocalNgoRequestsRepository(requests);
+  const deliveryRepository = new LocalDeliveriesRepository(deliveries, requests);
+  const notificationsRepository = new LocalNotificationsRepository(notifications);
+  const ngoRequests = new NgoRequestsService(ngoRepository, {
+    getAvailableStock: async (name) => requestCategories.includes(name) ? inventory.available(name) : null,
+  });
+  const adminRequests = new AdminRequestsService(ngoRepository, {
+    reserveStock: async (allocations) => {
+      inventory.move(allocations, 'available', 'reserved');
+      return allocations;
+    },
+  });
+  const deliveryService = new DeliveriesService(deliveryRepository, ngoRepository, {
+    markPickedUp: async (allocations) => inventory.move(allocations, 'reserved', 'pickedUp'),
+    markInTransit: async (allocations) => inventory.move(allocations, 'pickedUp', 'inTransit'),
+    confirmDelivered: async (allocations) => inventory.move(allocations, 'inTransit', 'delivered'),
+    recordDiscrepancy: async (_allocations, items) => {
+      for (const item of items) {
+        if (item.receivedQuantity) inventory.move([{ ...item, quantity: item.receivedQuantity }], 'inTransit', 'delivered');
+        if (item.missingQuantity) inventory.move([{ ...item, quantity: item.missingQuantity }], 'inTransit', 'missing');
+      }
+    },
+  });
+  const notificationService = new NotificationsService(notificationsRepository);
+  const events = new NotificationEventsService(notificationsRepository, ngoRepository, deliveryRepository, {
+    getAdminUserIds: async () => accounts.list('ADMIN').filter((account) => account.active).map((account) => account.id),
+    getVolunteerUserIds: async () => accounts.list('VOLUNTEER').filter((account) => account.active).map((account) => account.id),
+  });
 
-  const stock = (name: StockCategory) => inventory.get(name)!;
-  const stockRows = () => [...inventory].map(([category, counts]) => ({ category, ...counts }));
-  const activeDonations = () => [...donations.records.values()].filter((record) => record.status !== 'DRAFT');
-  const move = (items: StockItem[], from: keyof Stock, to: keyof Stock) => {
-    for (const item of items) {
-      stock(item.category)[from] -= item.quantity;
-      stock(item.category)[to] += item.quantity;
+  async function recordAudit(entry: AuditLogEntry) {
+    audits.set(entry.auditId, entry);
+    const type = entry.action === 'NGO_REQUEST_CREATED' ? 'NGO_REQUEST_SUBMITTED' : entry.action;
+    if ((NOTIFICATION_EVENT_TYPES as readonly string[]).includes(type)) {
+      await events.processEventBridgeEvent(entry.auditId, type, { entityId: entry.entityId, occurredAt: entry.timestamp });
     }
-  };
+  }
 
-  return async function handle(ctx: LocalRequest): Promise<unknown> {
+  const activeDonations = () => [...donations.records.values()].filter((record) => record.status !== 'DRAFT');
+  const batchView = (batch: LocalBatch) => ({
+    ...batch, inspections: batch.verification?.inspections, id: batch.batchId,
+    assigned: Boolean(batch.assignedVolunteerId),
+    status: batch.status === 'ASSIGNED' ? 'CREATED' : batch.status === 'PARTIALLY_VERIFIED' ? 'VERIFIED' : batch.status,
+    donations: batch.donationIds.map((donationId) => ({ donationId, declaredItems: donations.records.get(donationId)!.declaredItems })),
+  });
+  function volunteerId(value: string) {
+    const volunteer = accounts.getAccount(value);
+    if (volunteer.role !== 'VOLUNTEER' || !volunteer.active) return fail(400, 'Choose an active volunteer.');
+    return volunteer.id;
+  }
+  function getRequest(requestId: string) { return requests.get(requestId) ?? fail(404, 'Request not found.'); }
+  function getDelivery(deliveryId: string) { return deliveries.get(deliveryId) ?? fail(404, 'Delivery not found.'); }
+
+  async function handle(ctx: LocalRequest): Promise<unknown> {
     const { method, req, res, parts, url } = ctx;
     const [area, resource, entityId, action] = parts;
-    const protectedAreas = ['admin', 'volunteers', 'collection-batches', 'inventory', 'ngos', 'deliveries', 'notifications'];
-    if (!protectedAreas.includes(area)) return;
-    const role = roles.find((candidate) => req.headers.authorization === 'Bearer local-demo-' + candidate.toLowerCase());
-    const requireRole = (...allowed: typeof roles[number][]) => {
-      if (!role) return fail(401, 'Sign in to a local demo role.');
-      if (!allowed.includes(role)) return fail(403, 'Your role cannot perform this action.');
-      if (role !== 'ADMIN' && !directory[role].active) return fail(403, 'This demo account is paused. Ask a demo admin to resume it.');
+
+    if (area === 'auth') {
+      if (method === 'POST' && resource === 'login') return accounts.login(await ctx.json());
+      if (method === 'POST' && resource === 'logout') {
+        accounts.logout(req.headers.authorization);
+        return { signedOut: true };
+      }
+    }
+    const account = accounts.authenticate(req.headers.authorization);
+    const requireRole = (...allowed: UserRole[]) => {
+      if (!account) return fail(401, 'Sign in to your staff account.');
+      if (!allowed.includes(account.role)) return fail(403, 'Your role cannot perform this action.');
+      if (!account.active) return fail(403, 'This demo account is paused. Ask an admin to resume it.');
+      return account;
     };
-    const recordAudit = (action: string, subject: string) => {
-      audits.push({ action, subject, role: role!, at: new Date().toISOString() });
-    };
-    async function once<T>(validate: (input: unknown) => T, run: (input: T) => unknown) {
+    const audit = (entityType: string, entityId: string, action: string, metadata?: Record<string, unknown>) => recordAudit(
+      buildAuditLogItem({ entityType, entityId, action, actorId: account!.id, actorRole: account!.role, metadata }),
+    );
+    async function once<T>(validate: (input: unknown) => T, run: (input: T) => unknown | Promise<unknown>) {
       const key = z.string().uuid().parse(req.headers['idempotency-key']);
       const input = validate(await ctx.json());
-      const scope = role + ':' + key;
-      const existing = completed.get(scope);
-      const serialized = JSON.stringify(input);
-      if (existing) {
-        if (existing.route !== url.pathname || existing.input !== serialized) return fail(409, 'This idempotency key is already in use.');
-        return existing.result;
+      const scope = account!.id + ':' + key;
+      const previous = completed.get(scope);
+      const serialized = canonicalJson(input);
+      if (previous) {
+        if (previous.route !== url.pathname || previous.input !== serialized) return fail(409, 'This idempotency key is already in use.');
+        return previous.result;
       }
-      const result = structuredClone(run(input));
+      const result = structuredClone(await run(input));
       completed.set(scope, { route: url.pathname, input: serialized, result });
       return result;
     }
+
     if (area === 'notifications') {
-      requireRole('NGO', 'VOLUNTEER');
+      const actor = requireRole('NGO', 'VOLUNTEER', 'ADMIN');
       if (method === 'GET' && !resource) {
-        return notifications.filter((entry) => entry.recipient === role).reverse().map(({ recipient: _recipient, ...entry }) => entry);
+        const result = await notificationService.listForUser(actor.id, listNotificationsQuerySchema.parse(Object.fromEntries(url.searchParams)));
+        if (result.nextToken) ctx.meta = { nextToken: result.nextToken };
+        return result.items.map((entry) => ({ ...entry, id: entry.notificationId, read: entry.isRead }));
       }
       if (method === 'POST' && entityId === 'read') {
-        const entry = notifications.find((item) => item.id === resource && item.recipient === role) ?? fail(404, 'Notification not found.');
-        entry.read = true;
+        const result = await notificationService.markAsRead(actor.id, resource);
+        await recordAudit(result.auditLog);
         return { read: true };
       }
     }
+
     if (method === 'GET' && area === 'inventory') {
       requireRole('ADMIN', 'VOLUNTEER');
       if (resource === 'locations') return locations.map(({ locationId, locationName }) => ({
-        locationId, locationName, verified: [...batches.values()].filter((b) => b.locationId === locationId).flatMap((b) => b.verification ?? []),
+        locationId, locationName, inventory: inventory.byLocation().filter((row) => row.locationId === locationId),
       }));
-      return stockRows();
+      if (resource === 'summary' || !resource) return inventory.rows();
     }
+
     if (area === 'volunteers') {
-      requireRole('ADMIN', 'VOLUNTEER');
-      if (method === 'GET' && resource === 'me') return { name: 'Demo volunteer', role };
-      if (method === 'GET' && resource === 'tasks') return { batches: [...batches.values()], deliveries: [...deliveries.values()] };
+      const actor = requireRole('ADMIN', 'VOLUNTEER');
+      if (method === 'GET' && resource === 'me') return accounts.publicAccount(actor);
+      if (method === 'GET' && resource === 'tasks') return {
+        batches: [...batches.values()].filter((batch) => actor.role === 'ADMIN' || !batch.assignedVolunteerId || batch.assignedVolunteerId === actor.id).map(batchView),
+        deliveries: [...deliveries.values()].filter((delivery) => actor.role === 'ADMIN' || delivery.assignedVolunteerId === actor.id).map(deliveryView),
+      };
       if (method === 'GET' && resource === 'pending-donations') return activeDonations().filter((record) =>
         record.status === 'PENDING_COLLECTION' && !record.batchId && (!url.searchParams.has('locationId') || url.searchParams.get('locationId') === record.locationId),
       );
       if (method === 'GET' && resource === 'donations') {
         const donation = activeDonations().find((record) => record.donationId === entityId) ?? fail(404, 'Donation not found.');
         if (action === 'photo') {
-          const photo = donations.photos.get(donation.donationId) ?? fail(404, 'Photo not found.');
-          res.setHeader('Content-Type', 'image/jpeg');
-          res.setHeader('Cache-Control', 'no-store');
-          res.end(photo);
-          return;
+          ctx.binary = donations.photos.get(donation.donationId) ?? fail(404, 'Photo not found.');
+          return true;
         }
         return donation;
       }
+      if (method === 'GET' && resource === 'deliveries') return [...deliveries.values()].filter((row) => row.assignedVolunteerId === actor.id || actor.role === 'ADMIN').map(deliveryView);
+      if (method === 'POST' && resource === 'deliveries' && (action === 'pickup' || action === 'dispatch')) {
+        const result = action === 'pickup' ? await deliveryService.pickupDelivery(actor.id, entityId) : await deliveryService.dispatchDelivery(actor.id, entityId);
+        await recordAudit(result.auditLog);
+        return deliveryView(result.delivery);
+      }
     }
-    if (area === 'collection-batches' && method === 'POST') {
-      requireRole('ADMIN', 'VOLUNTEER');
-      if (!resource) {
-        const { locationId, donationIds } = z.object({ locationId: id, donationIds: z.array(id).min(1).max(100) }).parse(await ctx.json());
-        if (new Set(donationIds).size !== donationIds.length) return fail(400, 'Select each donation once.');
-        const selected = donationIds.map((id) => donations.records.get(id));
-        if (selected.some((record) => !record || record.locationId !== locationId || record.batchId || record.status !== 'PENDING_COLLECTION')) {
-          return fail(409, 'All selected donations must be unassigned and at the same location.');
-        }
-        const batch: Batch = {
-          id: randomUUID(), locationId, donationIds, assigned: false, status: 'CREATED',
-          donations: selected.map((record) => ({ donationId: record!.donationId, declaredItems: record!.declaredItems })),
-        };
-        for (const donation of selected) donation!.batchId = batch.id;
-        batches.set(batch.id, batch);
-        recordAudit('BATCH_CREATED', batch.id);
-        return batch;
+
+    if (area === 'collection-batches') {
+      const actor = requireRole('ADMIN', 'VOLUNTEER');
+      if (method === 'GET' && resource) {
+        const batch = batches.get(resource) ?? fail(404, 'Batch not found.');
+        if (actor.role !== 'ADMIN' && batch.assignedVolunteerId && batch.assignedVolunteerId !== actor.id) return fail(404, 'Batch not found.');
+        return batchView(batch);
       }
-      const batch = batches.get(resource) ?? fail(404, 'Batch not found.');
-      if (entityId === 'assign' && batch.status === 'CREATED' && !batch.assigned) {
-        batch.assigned = true;
-        recordAudit('BATCH_ASSIGNED', batch.id);
-        return batch;
-      }
-      if (entityId === 'collect' && batch.status === 'CREATED' && batch.assigned) {
-        batch.status = 'COLLECTED';
-        for (const donationId of batch.donationIds) donations.records.get(donationId)!.status = 'COLLECTED';
-        recordAudit('BATCH_COLLECTED', batch.id);
-        return batch;
-      }
-      if (entityId === 'verify') return once((input) => verificationInput.parse(input), ({ donations: inspections }) => {
-        if (batch.status !== 'COLLECTED') return fail(409, 'Collect the batch before verifying it.');
-        const submitted = new Map(inspections.map((row) => [row.donationId, row.items]));
-        if (submitted.size !== inspections.length || inspections.length !== batch.donations.length) return fail(400, 'Verify each donation in the batch once.');
-        for (const donation of batch.donations) {
-          const items = submitted.get(donation.donationId);
-          if (!items || items.length !== donation.declaredItems.length || new Set(items.map((row) => row.category)).size !== items.length ||
-            items.some((row) => row.quantity + row.rejected !== donation.declaredItems.find((item) => item.category === row.category)?.quantity || (row.rejected > 0 && !row.reason))) {
-            return fail(400, 'Account for all declared items and give a reason for rejected quantities.');
+      if (method === 'POST' && !resource) {
+        const input = createCollectionBatchSchema.parse(await ctx.json());
+        for (const donationId of input.donationIds) {
+          const donation = donations.records.get(donationId);
+          if (!donation || donation.status !== 'PENDING_COLLECTION' || donation.batchId || donation.locationId !== input.locationId) {
+            return fail(409, 'All selected donations must be unassigned and at the same location.');
           }
         }
-        batch.status = 'VERIFIED';
-        batch.verification = inspections.flatMap((row) => row.items);
-        const verifiedAt = new Date().toISOString();
-        for (const { donationId, items } of inspections) {
-          for (const row of items) stock(row.category).available += row.quantity;
-          const donation = donations.records.get(donationId)!;
-          const fullyAccepted = items.every((row) => row.rejected === 0);
-          const fullyRejected = items.every((row) => row.quantity === 0);
-          donation.status = fullyAccepted ? 'VERIFIED' : fullyRejected ? 'REJECTED' : 'PARTIALLY_VERIFIED';
-          donation.verifiedAt = verifiedAt;
-          donation.verificationNote = 'Physically verified as part of a collection batch.';
+        const batch = await collection.createBatch(input);
+        await audit('COLLECTION_BATCH', batch.batchId, 'BATCH_CREATED');
+        return batchView(batch);
+      }
+      if (method === 'POST' && resource) {
+        const batch = batches.get(resource) ?? fail(404, 'Batch not found.');
+        if (entityId === 'assign') {
+          if (batch.status !== 'CREATED') return fail(409, 'Batch is already assigned.');
+          const input = z.object({ volunteerId: id.optional() }).parse(await ctx.jsonOrEmpty());
+          const targetId = actor.role === 'ADMIN' ? volunteerId(input.volunteerId ?? demoAccountId('VOLUNTEER')) : actor.id;
+          if (actor.role === 'VOLUNTEER' && input.volunteerId && input.volunteerId !== actor.id) return fail(403, 'Volunteers can only assign themselves.');
+          const updated = await collection.assignBatch(resource, { volunteerId: targetId });
+          await audit('COLLECTION_BATCH', resource, 'BATCH_ASSIGNED', { volunteerId: targetId });
+          return batchView(updated);
         }
-        recordAudit('BATCH_VERIFIED', batch.id);
-        return batch;
-      });
-      return fail(409, 'This batch is not ready for that action.');
+        if (actor.role !== 'ADMIN' && batch.assignedVolunteerId !== actor.id) return fail(403, 'You are not assigned to this batch.');
+        const assignee = batch.assignedVolunteerId ?? fail(409, 'Assign the batch first.');
+        if (entityId === 'collect') {
+          if (batch.status !== 'ASSIGNED') return fail(409, 'The batch must be assigned before collection.');
+          const updated = await collection.collectBatch(resource, assignee);
+          await audit('COLLECTION_BATCH', resource, 'BATCH_COLLECTED');
+          return batchView(updated);
+        }
+        if (entityId === 'verify') return once((input) => verificationInput.parse(input), async ({ donations: inspections }) => {
+          if (batch.status !== 'COLLECTED') return fail(409, 'Collect the batch before verifying it.');
+          const updated = await collection.verifyDonations(resource, assignee, inspections);
+          const verifiedAt = updated.verification!.verifiedAt;
+          for (const { donationId, items } of inspections) {
+            for (const row of items) inventory.credit(batch.locationId, row.category, row.quantity);
+            const donation = donations.records.get(donationId)!;
+            donation.status = items.every((row) => row.rejected === 0) ? 'VERIFIED' : items.every((row) => row.quantity === 0) ? 'REJECTED' : 'PARTIALLY_VERIFIED';
+            donation.verifiedAt = verifiedAt;
+            donation.verificationNote = 'Physically verified as part of a collection batch.';
+          }
+          await audit('COLLECTION_BATCH', resource, 'BATCH_VERIFIED', { items: updated.verification!.items });
+          return batchView(batch);
+        });
+      }
     }
+
     if (area === 'ngos') {
-      requireRole('NGO');
-      if (method === 'GET' && resource === 'me') return { ngoId: demoNgoId, name: 'Demo NGO' };
-      if (method === 'GET' && resource === 'inventory') return stockRows().map(({ category, available }) => ({ category, available }));
-      if (method === 'GET' && resource === 'deliveries') return [...deliveries.values()];
+      const actor = requireRole('NGO');
+      if (method === 'GET' && resource === 'me') return { ...accounts.publicAccount(actor), ngoId: actor.id };
+      if (method === 'GET' && resource === 'inventory') return inventory.rows().map(({ category, available }) => ({ category, available }));
+      if (method === 'GET' && resource === 'deliveries') {
+        if (entityId) return deliveryView(await deliveryService.getNgoDelivery(actor.id, entityId));
+        return [...deliveries.values()].filter((row) => row.ngoId === actor.id).map(deliveryView);
+      }
+      if (method === 'POST' && resource === 'deliveries' && (action === 'confirm' || action === 'discrepancy')) {
+        return once((input) => action === 'discrepancy' ? reportDiscrepancyBodySchema.parse(input) : confirmInput.parse(input), async (input) => {
+          if (action === 'discrepancy') {
+            const result = await deliveryService.reportDiscrepancy(actor.id, entityId, reportDiscrepancyBodySchema.parse(input));
+            await recordAudit(result.auditLog);
+            return deliveryView(result.delivery);
+          }
+          return confirm(actor.id, entityId, confirmInput.parse(input));
+        });
+      }
       if (resource === 'requests') {
         if (method === 'POST' && !entityId) {
-          const input = z.object({
-            requestedItems: z.array(z.object({ category: requestCategory, quantity: z.number().int().positive() })).min(1).max(requestCategories.length),
-            urgent: z.boolean().default(false), notes: z.string().max(500).optional(),
-          }).refine(({ requestedItems }) => new Set(requestedItems.map((row) => row.category)).size === requestedItems.length, 'Use each category once.').parse(await ctx.json());
-          for (const row of input.requestedItems) {
-            if (row.quantity > stock(stockName(row.category)).available) return fail(409, 'There is insufficient verified stock for ' + row.category.toLowerCase().replaceAll('_', ' ') + '.');
-          }
-          const request: RequestRecord = { ...input, requestId: 'REQ-' + randomUUID(), ngoId: demoNgoId, status: 'PENDING', requestedAt: new Date().toISOString() };
-          requests.set(request.requestId, request);
-          recordAudit('NGO_REQUEST_CREATED', request.requestId);
+          const input = createNgoRequestSchema.parse(await ctx.json());
+          const result = await ngoRequests.createRequest(actor.id, input);
+          await recordAudit(result.auditLog);
           res.statusCode = 201;
-          return request;
+          return result.request;
         }
         if (method === 'GET' && !entityId) {
-          const limit = z.coerce.number().int().min(1).max(100).parse(url.searchParams.get('limit') ?? 20);
-          const offset = z.coerce.number().int().nonnegative().parse(url.searchParams.get('nextToken') ?? 0);
-          const list = [...requests.values()].reverse();
-          res.end(JSON.stringify({ data: list.slice(offset, offset + limit), meta: { limit, nextToken: offset + limit < list.length ? String(offset + limit) : undefined } }));
-          return;
+          const query = listNgoRequestsQuerySchema.parse(Object.fromEntries(url.searchParams));
+          const result = await ngoRequests.listRequestsForNgo(actor.id, query);
+          ctx.meta = { limit: query.limit, ...(result.nextToken ? { nextToken: result.nextToken } : {}) };
+          return result.items;
         }
-        const request = requests.get(entityId) ?? fail(404, 'Request not found.');
-        if (method === 'GET' && !action) return request;
+        if (method === 'GET' && !action) return ngoRequests.getRequestForNgo(actor.id, entityId);
         if (method === 'POST' && action === 'cancel') {
-          if (request.status !== 'PENDING') return fail(409, 'Only pending requests can be cancelled.');
-          request.status = 'CANCELLED';
-          request.cancelledAt = new Date().toISOString();
-          recordAudit('NGO_REQUEST_CANCELLED', request.requestId);
+          const request = await ngoRequests.getRequestForNgo(actor.id, entityId);
+          if (request.status === 'PENDING') {
+            const result = await ngoRequests.cancelRequestForNgo(actor.id, entityId);
+            await recordAudit(result.auditLog);
+            return result.request;
+          }
+          if (!['APPROVED', 'PARTIALLY_APPROVED'].includes(request.status) || [...deliveries.values()].some((row) => row.requestId === entityId)) {
+            return fail(409, 'Only pending or approved requests before delivery assignment can be cancelled.');
+          }
+          inventory.move(request.reservedAllocations ?? [], 'reserved', 'available');
+          Object.assign(request, { status: 'CANCELLED', cancelledAt: new Date().toISOString() });
+          await audit('NGO_REQUEST', entityId, 'NGO_REQUEST_CANCELLED');
           return request;
         }
       }
     }
+
     if (area === 'admin') {
-      requireRole('ADMIN');
+      const actor = requireRole('ADMIN');
       if (method === 'GET' && resource === 'dashboard') return {
-        donations: activeDonations(), batches: [...batches.values()], requests: [...requests.values()],
-        inventory: stockRows(), locations, deliveries: [...deliveries.values()], audits: [...audits].reverse(),
-        volunteers: [directory.VOLUNTEER], ngos: [directory.NGO],
+        donations: activeDonations(), batches: [...batches.values()].map(batchView), requests: [...requests.values()],
+        inventory: inventory.rows(), inventoryByLocation: inventory.byLocation(), locations, deliveries: [...deliveries.values()].map(deliveryView),
+        audits: [...audits.values()].reverse().map((entry) => ({ ...entry, subject: entry.entityId, role: entry.actorRole, at: entry.timestamp })),
+        volunteers: accounts.list('VOLUNTEER'), ngos: accounts.list('NGO'),
       };
-      if (method === 'PATCH' && (resource === 'volunteers' || resource === 'ngos') && entityId === 'demo') {
-        const { active } = z.object({ active: z.boolean() }).parse(await ctx.json());
-        const account = directory[resource === 'volunteers' ? 'VOLUNTEER' : 'NGO'];
-        account.active = active;
-        recordAudit(active ? 'ACCOUNT_RESUMED' : 'ACCOUNT_PAUSED', account.name);
-        return account;
+      if (method === 'GET' && resource === 'donations') return entityId ? activeDonations().find((row) => row.donationId === entityId) ?? fail(404, 'Donation not found.') : activeDonations();
+      if (method === 'GET' && resource === 'requests') return entityId ? getRequest(entityId) : [...requests.values()];
+      if (method === 'GET' && resource === 'deliveries') return entityId ? deliveryView(getDelivery(entityId)) : [...deliveries.values()].map(deliveryView);
+      if (method === 'GET' && resource === 'analytics') return {
+        inspectedDonations: activeDonations().filter((row) => ['VERIFIED', 'PARTIALLY_VERIFIED', 'REJECTED', 'COMPLETED'].includes(row.status)).length,
+        completedDeliveries: [...deliveries.values()].filter((row) => ['DELIVERED', 'DISCREPANCY'].includes(row.status)).length,
+        inventory: inventory.rows(),
+      };
+      if (method === 'GET' && resource === 'audit') return [...audits.values()].reverse();
+      if (resource === 'volunteers' || resource === 'ngos') {
+        const directoryRole = resource === 'volunteers' ? 'VOLUNTEER' : 'NGO';
+        if (method === 'GET' && !entityId) return accounts.list(directoryRole);
+        if (method === 'POST' && !entityId) {
+          const input = z.object({ name: z.string(), email: z.string(), password: z.string() }).parse(await ctx.json());
+          const user = accounts.create({ ...input, role: directoryRole });
+          res.statusCode = 201;
+          await audit('STAFF_ACCOUNT', user.id, 'ACCOUNT_CREATED');
+          return user;
+        }
+        if (entityId) {
+          const user = accounts.getAccount(entityId === 'demo' ? demoAccountId(directoryRole) : entityId);
+          if (user.role !== directoryRole) return fail(404, 'Account not found.');
+          if (method === 'GET') return accounts.publicAccount(user);
+          if (method === 'PATCH') {
+            const { active } = z.object({ active: z.boolean() }).parse(await ctx.json());
+            const updated = accounts.setActive(user.id, active);
+            await audit('STAFF_ACCOUNT', user.id, active ? 'ACCOUNT_RESUMED' : 'ACCOUNT_PAUSED');
+            return updated;
+          }
+        }
       }
       if (method === 'PATCH' && resource === 'locations') {
-        const { active } = z.object({ active: z.boolean() }).parse(await ctx.json());
         const location = locations.find((row) => row.locationId === entityId) ?? fail(404, 'Drop point not found.');
-        location.active = active;
-        recordAudit(active ? 'LOCATION_ENABLED' : 'LOCATION_PAUSED', location.locationId);
+        if (action === 'rotate-qr') {
+          location.qrReference = 'qr_' + randomBytes(18).toString('base64url');
+          await audit('LOCATION', location.locationId, 'LOCATION_QR_ROTATED');
+        } else {
+          const input = z.object({ active: z.boolean().optional(), storageNote: z.string().trim().max(200).optional() }).refine((row) => row.active !== undefined || row.storageNote !== undefined).parse(await ctx.json());
+          Object.assign(location, input);
+          await audit('LOCATION', location.locationId, input.active === undefined ? 'LOCATION_STORAGE_UPDATED' : input.active ? 'LOCATION_ENABLED' : 'LOCATION_PAUSED');
+        }
         return location;
       }
       if (method === 'PATCH' && resource === 'inventory') {
-        const name = stockCategory.parse(entityId);
-        const { delta, reason } = z.object({ delta: z.number().int().min(-5000).max(5000), reason: z.string().trim().min(1).max(200) }).parse(await ctx.json());
-        const row = stock(name);
-        if (row.available + delta < 0) return fail(409, 'Available inventory cannot go below zero.');
-        row.available += delta;
-        recordAudit('STOCK_ADJUSTED: ' + reason, name);
+        const name = stockName(entityId);
+        const { delta, reason, locationId } = z.object({
+          delta: z.number().int().min(-5000).max(5000), reason: z.string().trim().min(1).max(200), locationId: id.default(locations[0].locationId),
+        }).parse(await ctx.json());
+        const row = inventory.credit(locationId, name, delta);
+        await audit('INVENTORY', locationId + ':' + name, 'STOCK_ADJUSTED', { reason, delta });
         return row;
       }
       if (method === 'POST' && resource === 'requests') {
-        const request = requests.get(entityId) ?? fail(404, 'Request not found.');
         if (action === 'reject') {
-          if (request.status !== 'PENDING') return fail(409, 'This request has already been reviewed.');
-          request.status = 'REJECTED';
-          recordAudit('NGO_REQUEST_REJECTED', request.requestId);
-          notify('NGO', 'Stock request ' + request.requestId + ' was rejected.');
-          return request;
+          const { reason } = rejectNgoRequestBodySchema.parse(await ctx.jsonOrEmpty({ reason: 'Request declined by admin.' }));
+          const result = await adminRequests.rejectRequest(actor.id, entityId, reason);
+          await recordAudit(result.auditLog);
+          return result.request;
         }
-        if (action === 'approve') return once((input) => z.object({ quantities: z.array(z.number().int().nonnegative()) }).parse(input), ({ quantities }) => {
-          if (request.status !== 'PENDING') return fail(409, 'This request has already been reviewed.');
-          if (quantities.length !== request.requestedItems.length || !quantities.some(Boolean)) return fail(400, 'Approve at least one item.');
-          const approved = request.requestedItems.map((row, index) => {
-            const category = stockName(row.category);
-            const quantity = quantities[index];
-            if (quantity > row.quantity || quantity > stock(category).available) return fail(409, 'Approval exceeds requested or available stock.');
-            return { category, quantity };
-          });
-          request.approvedItems = approved.filter((row) => row.quantity > 0);
-          request.status = approved.every((row, index) => row.quantity === request.requestedItems[index].quantity) ? 'APPROVED' : 'PARTIALLY_APPROVED';
-          move(request.approvedItems, 'available', 'reserved');
-          recordAudit('NGO_REQUEST_APPROVED', request.requestId);
-          notify('NGO', 'Stock request ' + request.requestId + (request.status === 'APPROVED' ? ' was approved.' : ' was partially approved.'));
-          return request;
+        if (action === 'approve') return once((input) => approvalInput.parse(input), async (input) => {
+          const request = getRequest(entityId);
+          let plan;
+          if ('quantities' in input) {
+            if (input.quantities.length !== request.requestedItems.length) return fail(400, 'Enter an approved quantity for each requested category.');
+            const approvedItems = request.requestedItems.map((row, index) => ({ category: row.category, quantity: input.quantities[index] })).filter((row) => row.quantity > 0);
+            plan = approveNgoRequestBodySchema.parse({ approvedItems, allocations: inventory.allocate(approvedItems) });
+          } else {
+            plan = input;
+          }
+          const result = await adminRequests.approveRequest(actor.id, entityId, plan);
+          await recordAudit(result.auditLog);
+          return result.request;
         });
       }
       if (method === 'POST' && resource === 'deliveries') {
-        const { requestId } = z.object({ requestId: id }).parse(await ctx.json());
-        const request = requests.get(requestId) ?? fail(404, 'Request not found.');
-        if (!request.approvedItems || [...deliveries.values()].some((entry) => entry.requestId === requestId)) return fail(409, 'The request is not ready for assignment.');
-        const delivery: Delivery = { id: randomUUID(), requestId, items: request.approvedItems, status: 'ASSIGNED' };
-        deliveries.set(delivery.id, delivery);
-        recordAudit('DELIVERY_ASSIGNED', delivery.id);
-        notify('VOLUNTEER', 'A delivery is ready for pickup.');
-        return delivery;
+        if (!entityId) {
+          const input = z.object({ requestId: id, volunteerId: id.optional() }).parse(await ctx.json());
+          const created = await deliveryService.createDelivery(actor.id, input.requestId);
+          await recordAudit(created.auditLog);
+          // Existing clients request creation and assignment together; an empty assignment is supported explicitly.
+          const assigned = await deliveryService.assignVolunteer(actor.id, created.delivery.deliveryId, volunteerId(input.volunteerId ?? demoAccountId('VOLUNTEER')));
+          await recordAudit(assigned.auditLog);
+          return deliveryView(assigned.delivery);
+        }
+        if (action === 'assign') {
+          const input = z.object({ volunteerId: id }).parse(await ctx.json());
+          const result = await deliveryService.assignVolunteer(actor.id, entityId, volunteerId(input.volunteerId));
+          await recordAudit(result.auditLog);
+          return deliveryView(result.delivery);
+        }
       }
     }
+
+    // Existing browser links and the local integration test use these short delivery paths.
     if (area === 'deliveries' && method === 'POST') {
-      if (entityId === 'confirm') requireRole('NGO');
-      else requireRole('ADMIN', 'VOLUNTEER');
-      const delivery = deliveries.get(resource) ?? fail(404, 'Delivery not found.');
       if (entityId === 'confirm') {
-        return once((input) => z.object({ quantities: z.array(z.number().int().nonnegative()), discrepancy: z.string().trim().max(500).optional() }).parse(input), ({ quantities, discrepancy }) => {
-          if (delivery.status !== 'IN_TRANSIT') return fail(409, 'The delivery is not in transit.');
-          if (quantities.length !== delivery.items.length || quantities.some((quantity, index) => quantity > delivery.items[index].quantity)) return fail(400, 'Received quantities must be within the dispatched quantities.');
-          const short = quantities.some((quantity, index) => quantity < delivery.items[index].quantity);
-          if (short && !discrepancy) return fail(400, 'Describe any missing items.');
-          delivery.received = delivery.items.map((row, index) => ({ category: row.category, quantity: quantities[index] }));
-          for (const [index, row] of delivery.items.entries()) {
-            stock(row.category).inTransit -= row.quantity;
-            stock(row.category).delivered += quantities[index];
-            stock(row.category).missing += row.quantity - quantities[index];
-          }
-          delivery.status = 'DELIVERED';
-          if (discrepancy) delivery.discrepancy = discrepancy;
-          requests.get(delivery.requestId)!.status = 'COMPLETED';
-          recordAudit('DELIVERY_CONFIRMED', delivery.id);
-          return delivery;
-        });
+        const actor = requireRole('NGO');
+        return once((input) => confirmInput.parse(input), (input) => confirm(actor.id, resource, input));
       }
-      if (entityId === 'pickup' && delivery.status === 'ASSIGNED') {
-        delivery.status = 'PICKED_UP';
-        move(delivery.items, 'reserved', 'pickedUp');
-        recordAudit('DELIVERY_PICKED_UP', delivery.id);
-        return delivery;
-      }
-      if (entityId === 'dispatch' && delivery.status === 'PICKED_UP') {
-        delivery.status = 'IN_TRANSIT';
-        move(delivery.items, 'pickedUp', 'inTransit');
-        recordAudit('DELIVERY_DISPATCHED', delivery.id);
-        notify('NGO', 'A delivery for request ' + delivery.requestId + ' is in transit.');
-        return delivery;
-      }
-      return fail(409, 'This delivery is not ready for that action.');
+      const actor = requireRole('ADMIN', 'VOLUNTEER');
+      const delivery = getDelivery(resource);
+      const volunteer = actor.role === 'ADMIN' ? delivery.assignedVolunteerId ?? fail(409, 'Delivery is not assigned.') : actor.id;
+      let result: DeliveryMutationResult;
+      if (entityId === 'pickup') result = await deliveryService.pickupDelivery(volunteer, resource);
+      else if (entityId === 'dispatch') result = await deliveryService.dispatchDelivery(volunteer, resource);
+      else return fail(404, 'Unknown delivery action.');
+      await recordAudit(result.auditLog);
+      return deliveryView(result.delivery);
     }
-  };
+
+    async function confirm(ngoId: string, deliveryId: string, input: z.infer<typeof confirmInput>) {
+      const delivery = await deliveryService.getNgoDelivery(ngoId, deliveryId);
+      const quantities = input.quantities ?? delivery.approvedItems.map((item) => item.quantity);
+      if (quantities.length !== delivery.approvedItems.length || quantities.some((quantity, index) => quantity > delivery.approvedItems[index].quantity)) {
+        return fail(400, 'Received quantities must be within the dispatched quantities.');
+      }
+      let result: DeliveryMutationResult;
+      if (quantities.some((quantity, index) => quantity < delivery.approvedItems[index].quantity)) {
+        const remaining = new Map(delivery.approvedItems.map((item, index) => [item.category, quantities[index]]));
+        const items = delivery.reservedAllocations.map((allocation) => {
+          const receivedQuantity = Math.min(allocation.quantity, remaining.get(allocation.category) ?? 0);
+          remaining.set(allocation.category, (remaining.get(allocation.category) ?? 0) - receivedQuantity);
+          return { locationId: allocation.locationId, category: allocation.category, receivedQuantity, missingQuantity: allocation.quantity - receivedQuantity };
+        });
+        result = await deliveryService.reportDiscrepancy(ngoId, deliveryId, reportDiscrepancyBodySchema.parse({ items, reason: input.discrepancy }));
+      } else {
+        result = await deliveryService.confirmDelivery(ngoId, deliveryId);
+      }
+      await recordAudit(result.auditLog);
+      return deliveryView(result.delivery);
+    }
+  }
+  return { handle, processAudit: recordAudit };
 }

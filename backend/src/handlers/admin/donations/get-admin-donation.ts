@@ -5,8 +5,9 @@ import { validateWithSchema } from '../../../shared/validation';
 import { adminDonationIdParamSchema } from '../../../modules/admin/donations/admin-donations.schema';
 import { AdminDonationsService } from '../../../modules/admin/donations/admin-donations.service';
 
-// AdminDonationsReader is omitted until Member 1's Donations module is merged.
-const adminDonationsService = new AdminDonationsService();
+import { DynamoAdminDonationsReader } from '../../../modules/admin/donations/donation-reader';
+
+const adminDonationsService = new AdminDonationsService(new DynamoAdminDonationsReader());
 
 /**
  * GET /v1/admin/donations/{id}

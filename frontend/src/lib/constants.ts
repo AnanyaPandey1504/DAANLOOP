@@ -33,6 +33,8 @@ export const CLOTHING_CATEGORIES: { value: ClothingCategory; label: string }[] =
   { value: 'shirts', label: 'Shirts' },
   { value: 'trousers', label: 'Trousers' },
   { value: 'kids_wear', label: "Kids' Wear" },
+  { value: 'thermals', label: 'Thermals' },
+  { value: 'socks', label: 'Socks' },
   { value: 'other', label: 'Other' },
 ];
 

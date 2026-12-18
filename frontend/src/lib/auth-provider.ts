@@ -1,3 +1,5 @@
+import { signOutCognito } from './cognito';
+import { API_BASE_URL, apiFetch } from './api-client';
 import { clearSession, getStoredSession, type AuthSession, type StaffRole } from './auth';
 
 export type AuthMode = 'cognito' | 'demo';
@@ -10,6 +12,7 @@ export interface AuthProvider {
   readonly mode: AuthMode;
   getSession(): ProviderSession | null;
   loginDemo?(role: StaffRole): ProviderSession;
+  loginLocal?(email: string, password: string): Promise<ProviderSession>;
   logout(): void;
   getAccessToken(): string | undefined;
   getUserRole(): StaffRole | undefined;
@@ -23,6 +26,7 @@ export function isDemoAuthEnabled(): boolean {
   return (
     import.meta.env.DEV === true &&
     import.meta.env.VITE_ENABLE_DEMO_AUTH === 'true' &&
+    API_BASE_URL === '/v1' &&
     ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   );
 }
@@ -35,7 +39,7 @@ export class CognitoAuthProvider implements AuthProvider {
   getSession(): ProviderSession | null {
     const session = getStoredSession() as ProviderSession | null;
     // Never accept a demo session as a verified Cognito session
-    if (!session || session.authMode === 'demo') {
+    if (!session || session.authMode !== 'cognito' || (session.expiresAt ?? 0) <= Math.floor(Date.now() / 1000)) {
       return null;
     }
     return session;
@@ -43,6 +47,7 @@ export class CognitoAuthProvider implements AuthProvider {
 
   logout(): void {
     clearSession();
+    void signOutCognito().catch(() => {});
   }
 
   getAccessToken(): string | undefined {
@@ -84,7 +89,16 @@ export class DemoAuthProvider implements AuthProvider {
     return demoSession;
   }
 
+  async loginLocal(email: string, password: string): Promise<ProviderSession> {
+    if (!isDemoAuthEnabled()) throw new Error('Local staff login is disabled.');
+    const session = await apiFetch<ProviderSession>('/auth/login', { method: 'POST', body: { email, password } });
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    return session;
+  }
+
   logout(): void {
+    const token = this.getAccessToken();
+    if (token?.startsWith('local-session-')) void apiFetch('/auth/logout', { method: 'POST', token }).catch(() => {});
     clearSession();
   }
 

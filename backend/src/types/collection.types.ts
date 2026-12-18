@@ -1,3 +1,4 @@
+import type { DonationInspections } from '../validators/donation-inspections';
 
 export type DonationStatus =
   | "SUBMITTED"
@@ -42,6 +43,8 @@ export interface BatchVerification {
   items: VerificationItem[];
   verifiedAt: string;
   discrepancyNotes?: string;
+  inspections?: DonationInspections;
+  operationKey?: string;
 }
 
 export interface CollectionBatch {
