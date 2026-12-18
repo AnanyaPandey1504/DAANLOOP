@@ -3,6 +3,12 @@ node_modules/
 .pnp/
 .pnp.js
 
+# Temporary development environment
+backend/temp_dev/
+
+# Temporary files anywhere
+**/temp_*
+
 # Build outputs
 dist/
 build/
@@ -24,3 +30,6 @@ Thumbs.db
 
 # Coverage & Tests
 coverage/
+
+# Local task checklist
+/task.md

@@ -19,6 +19,7 @@ export class ApiNgoRequestsRepository implements NgoRequestsRepository {
       '/ngos/requests',
       {
         method: 'POST',
+        envelope: true,
         token: this.getToken(),
         body: payload,
       }
@@ -39,6 +40,7 @@ export class ApiNgoRequestsRepository implements NgoRequestsRepository {
 
     return apiFetch<ApiSuccessEnvelope<NgoRequestRecord[]>>(path, {
       method: 'GET',
+      envelope: true,
       token: this.getToken(),
     });
   }
@@ -48,6 +50,7 @@ export class ApiNgoRequestsRepository implements NgoRequestsRepository {
       `/ngos/requests/${encodeURIComponent(id)}`,
       {
         method: 'GET',
+      envelope: true,
         token: this.getToken(),
       }
     );
@@ -59,6 +62,7 @@ export class ApiNgoRequestsRepository implements NgoRequestsRepository {
       `/ngos/requests/${encodeURIComponent(id)}/cancel`,
       {
         method: 'POST',
+        envelope: true,
         token: this.getToken(),
       }
     );
