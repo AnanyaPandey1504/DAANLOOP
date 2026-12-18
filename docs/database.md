@@ -12,7 +12,7 @@ Blanket Run uses **dedicated domain tables in Amazon DynamoDB** (On-Demand billi
 
 - **Zero PII:** No `donorName`, `donorEmail`, `donorPhone`, or `donorUserId` attributes exist in any table.
 - **Transactional Integrity:** Multi-entity mutations (e.g., reservation, verification, delivery confirmation) use `TransactWriteItems` with conditional expressions.
-- **Automatic Cleanup:** DynamoDB TTL is enabled on `Donations` (for abandoned `DRAFT`s), `IdempotencyKeys`, and optional token expiration.
+- **Automatic Cleanup:** DynamoDB TTL is enabled on `Donations` (2-hour `DRAFT` cleanup), `IdempotencyKeys` (24 hours), `Notifications` (90 days), and `TrackingTokens` (optional expiration).
 
 ---
 
@@ -63,7 +63,7 @@ Groups multiple donations from a single drop location for one volunteer collecti
 | **GSI: `VolunteerBatchIndex`** | PK: `assignedVolunteerId` (`S`), SK: `createdAt` (`S`) | Volunteer's assigned collection tasks |
 | **GSI: `LocationBatchIndex`** | PK: `locationId` (`S`), SK: `createdAt` (`S`) | Admin location-wise collection history |
 
-**Attributes:** `batchId`, `locationId`, `donationIds` (`L`), `assignedVolunteerId`, `status` (`OPEN` | `ASSIGNED` | `COLLECTED` | `VERIFIED`), `collectedAt`, `verifiedAt`, `verifiedItems`, `rejectedItems`, `notes`, `createdAt`.
+**Attributes:** `batchId`, `locationId`, `donationIds` (`L`), `assignedVolunteerId`, `status` (`CREATED` | `ASSIGNED` | `COLLECTED` | `VERIFIED` | `PARTIALLY_VERIFIED` | `CANCELLED`), `collectedAt`, `verification`, `createdAt`, `updatedAt`.
 
 ---
 
@@ -104,7 +104,7 @@ Tracks physical dispatch and receipt of reserved stock to NGOs.
 | **GSI: `VolunteerDeliveryIndex`** | PK: `assignedVolunteerId` (`S`), SK: `createdAt` (`S`) | Volunteer's assigned deliveries |
 | **GSI: `NgoDeliveryIndex`** | PK: `ngoId` (`S`), SK: `createdAt` (`S`) | NGO's incoming & past deliveries |
 
-**Attributes:** `deliveryId`, `requestId`, `ngoId`, `volunteerId`, `items`, `status` (`ASSIGNED` | `PICKED_UP` | `IN_TRANSIT` | `DELIVERED` | `DISCREPANCY`), `dispatchTime`, `deliveryTime`, `confirmation`, `discrepancyNotes`, `createdAt`.
+**Attributes:** `deliveryId`, `requestId`, `ngoId`, `assignedVolunteerId`, `approvedItems`, `reservedAllocations`, `status` (`PENDING_ASSIGNMENT` | `ASSIGNED` | `PICKED_UP` | `IN_TRANSIT` | `DELIVERED` | `DISCREPANCY`), `assignedAt`, `pickedUpAt`, `dispatchedAt`, `confirmedAt`, `discrepancy`, `createdAt`, `updatedAt`.
 
 ---
 
@@ -126,10 +126,10 @@ In-app notifications for volunteers, admins, and NGOs.
 
 | Key / Index | Attribute(s) | Purpose |
 | :--- | :--- | :--- |
-| **PK** | `recipientUserId` (`S`) | Fetch notifications for user or role |
-| **SK** | `sk` (`S`, createdAt#notificationId) | Reverse-chronological listing |
+| **PK** | `recipientUserId` (`S`) | Fetch notifications for a user (dedup locks live in a separate `DEDUP#<userId>` partition so they never crowd paginated user listings) |
+| **SK** | `sk` (`S`, `createdAt#notificationId`) | Reverse-chronological listing |
 
-**Attributes:** `recipientKey`, `createdAtId`, `notificationId`, `type`, `payload`, `read` (`BOOL`), `createdAt`, `ttl` (`N`, e.g. 90 days).
+**Attributes:** `recipientUserId`, `sk`, `notificationId`, `recipientRole`, `eventType`, `title`, `message`, `relatedEntityType`, `relatedEntityId`, `deduplicationKey`, `isRead` (`BOOL`), `readAt`, `createdAt`, `ttl` (`N`, 90 days).
 
 ---
 
@@ -146,36 +146,33 @@ Prevents duplicate mutations on retried API requests.
 
 ## 3. Atomic Transaction Blueprints
 
+All multi-entity mutations run via `commitMutation` (`TransactWriteItems`) using the row-per-status `Inventory` schema (`PK = locationId`, `SK = category#status`).
+
 ### 3.1 NGO Request Approval (Atomic Stock Reservation)
 Executed in a single `TransactWriteItems` call:
-1. **Put** `IdempotencyKeys` with `ConditionExpression: attribute_not_exists(idempotencyKey)`.
-2. **For each approved category**, **Update** `Inventory`:
-   - `SET availableQuantity = availableQuantity - :qty, reservedQuantity = reservedQuantity + :qty, version = version + :one, updatedAt = :now`
-   - `ConditionExpression: availableQuantity >= :qty`
-3. **Update** `NgoRequests`:
-   - `SET #status = :approvedStatus, approvedItems = :approved, reservedItems = :approved, approvedAt = :now`
-   - `ConditionExpression: #status = :pending`
-4. **Put** `AuditLogs` record.
+1. **Put** `IdempotencyKeys` with `ConditionExpression: attribute_not_exists(idempotencyKey) OR #ttl <= :now` (scoped by actor, operation, and request fingerprint).
+2. **For each approved `(locationId, category, quantity)` allocation:**
+   - **Update** `Inventory` (`PK = locationId`, `SK = category#AVAILABLE`): `ADD quantity -:qty, version :one` with `ConditionExpression: attribute_exists(PK) AND quantity >= :qty`.
+   - **Update** `Inventory` (`PK = locationId`, `SK = category#RESERVED`): `ADD quantity :qty, version :one` (creating the row if needed).
+3. **Put** `NgoRequests` (`status = APPROVED | PARTIALLY_APPROVED`, `approvedItems`, `reservedAllocations`, `approvedBy`, `approvedAt`) with `ConditionExpression: #status = :pending`.
+4. **Put** `AuditLogs` record (durable EventBridge outbox).
 
-> If two admins/requests race for the last 10 jeans (requesting 7 and 6), the second transaction fails cleanly with `TransactionCanceledException` (`ConditionalCheckFailed`) and returns `409 Conflict`—`availableQuantity` can never go negative.
+> If two admins/requests race for the last 10 jeans (requesting 7 and 6), the second transaction fails cleanly with `TransactionCanceledException` (`ConditionalCheckFailed`) and returns `409 Conflict`—stock can never go negative.
 
-### 3.2 Delivery Receipt Confirmation (Single-Deduction Guarantee)
+### 3.2 Delivery Receipt Confirmation & Discrepancy (Single-Deduction Guarantee)
 Executed in a single `TransactWriteItems` call:
-1. **Put** `IdempotencyKeys` with `ConditionExpression: attribute_not_exists(idempotencyKey)`.
-2. **For each delivered category**, **Update** `Inventory`:
-   - `SET inTransitQuantity = inTransitQuantity - :qty, deliveredQuantity = deliveredQuantity + :qty, version = version + :one, updatedAt = :now`
-   - `ConditionExpression: inTransitQuantity >= :qty`
-3. **Update** `Deliveries`:
-   - `SET #status = :delivered, deliveryTime = :now, confirmation = :conf`
-   - `ConditionExpression: #status = :inTransit`
-4. **Update** `NgoRequests`:
-   - `SET #status = :completed`
+1. **Put** `IdempotencyKeys` with `ConditionExpression: attribute_not_exists(idempotencyKey) OR #ttl <= :now`.
+2. **For each reserved allocation:**
+   - **Update** `Inventory` (`SK = category#IN_TRANSIT`): `ADD quantity -:total` with `ConditionExpression: attribute_exists(PK) AND quantity >= :total`.
+   - **Update** `Inventory` (`SK = category#DELIVERED`): `ADD quantity :received` (and `SK = category#MISSING`: `ADD quantity :missing` if short).
+3. **Put** `Deliveries` (`status = DELIVERED | DISCREPANCY`, `confirmedAt`, optional `discrepancy`) with `ConditionExpression: #status = :inTransit AND ngoId = :ngoId`.
+4. **Update** `NgoRequests` (`SET #status = :completed`) with `ConditionExpression: deliveryId = :deliveryId`.
 5. **Put** `AuditLogs` record.
 
 ### 3.3 Batch Verification (Verified-Only Inventory Commit)
-Executed in a single `TransactWriteItems` call (or chunked with idempotency guard if batch > 20 donations):
-1. **Put** `IdempotencyKeys` with `ConditionExpression: attribute_not_exists(idempotencyKey)`.
-2. **For each verified usable category**, **Update** `Inventory`:
-   - `SET verifiedQuantity = if_not_exists(verifiedQuantity, :zero) + :qty, availableQuantity = if_not_exists(availableQuantity, :zero) + :qty, version = if_not_exists(version, :zero) + :one, updatedAt = :now`
-3. **Update** `CollectionBatches` (`ConditionExpression: #status = :collected` → `VERIFIED`).
-4. **Put** `AuditLogs` record capturing declared vs. verified vs. rejected discrepancies.
+Executed in a single `TransactWriteItems` call:
+1. **Put** `IdempotencyKeys` with `ConditionExpression: attribute_not_exists(idempotencyKey) OR #ttl <= :now`.
+2. **For each verified usable category at `batch.locationId`**, **Update** `Inventory` (`PK = batch.locationId`, `SK = category#AVAILABLE`): `ADD quantity :usableQty, version :one`.
+3. **Put** `CollectionBatches` (`status = VERIFIED | PARTIALLY_VERIFIED`, `verification`) with `ConditionExpression: #status = :collected`.
+4. **Update** each linked `Donations` item (`status = VERIFIED | PARTIALLY_VERIFIED | REJECTED`, `verifiedItems`, `verifiedAt`, `verificationNote`) with `ConditionExpression: collectionBatchId = :batch AND #status = :collected`.
+5. **Put** `AuditLogs` record capturing declared vs. verified vs. rejected discrepancies.

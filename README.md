@@ -103,9 +103,8 @@ flowchart LR
     end
 
     subgraph Compute["AWS Lambda (Node.js + TS + Zod)"]
-        PUB["Donor & Tracking"]
+        PUB["Donor & Tracking<br/>(Sharp EXIF Strip)"]
         OPS["Batch · Inventory · Delivery"]
-        EXIF["EXIF Sanitizer"]
     end
 
     subgraph Data["Storage & Events"]
@@ -120,7 +119,6 @@ flowchart LR
     S --> COG --> APIGW
     APIGW --> PUB & OPS
     PUB --> DDB & TOK & S3 & EB
-    S3 --> EXIF --> S3
     OPS --> DDB & S3 & EB
 ```
 
@@ -133,7 +131,7 @@ flowchart LR
 | **API Layer** | **Amazon API Gateway (REST `/v1`)** | Routing, Cognito authorizer, rate limiting, and WAF protection |
 | **Compute** | **AWS Lambda (Node.js + TS)** + **Zod** | Stateless handlers, strict schema & state-transition validation |
 | **Database** | **Amazon DynamoDB** | On-demand tables, GSIs, TTL cleanup, and `TransactWriteItems` |
-| **Storage** | **Amazon S3 (Private)** | Short-lived presigned upload/read URLs + async EXIF/GPS stripping |
+| **Storage** | **Amazon S3 (Private)** | Short-lived presigned upload/read URLs + synchronous Sharp EXIF/GPS stripping on submit |
 | **Events** | **Amazon EventBridge** | Asynchronous notifications, audit fan-out, and workflow triggers |
 
 ---
@@ -141,12 +139,12 @@ flowchart LR
 ## Key Engineering Guarantees
 
 - **Zero-PII Privacy & IAM Isolation:** Tracking tokens use 256-bit CSPRNG entropy stored exclusively as `HMAC-SHA256(token, pepper)` in a dedicated `TrackingTokens` table. Volunteer, Admin, and NGO Lambdas hold **zero IAM permissions** on that table.
-- **EXIF / GPS Scrubbing:** Donor photos are uploaded directly to private S3 via 5-minute MIME/size-restricted presigned URLs, verified server-side (`HeadObject`) on submit, and stripped of EXIF/GPS metadata on ingest to prevent accidental deanonymization.
+- **EXIF / GPS Scrubbing:** Donor photos are uploaded directly to a private S3 staging prefix via 5-minute MIME/size-restricted presigned URLs, verified by magic bytes and re-encoded via Sharp on submit (stripping all EXIF/GPS metadata) before being written to the sanitized `donations/` prefix and exposed to staff.
 - **Atomic Inventory Concurrency:** Every reservation, release, verification, and delivery confirmation runs inside a DynamoDB `TransactWriteItems` call with conditional guards (`availableQuantity >= :qty`, optimistic `version` checks)—eliminating double-reservation under concurrent NGO requests.
 - **Idempotent State Mutations:** Submission, batch verification, request approval, and delivery confirmation enforce an `Idempotency-Key` header backed by a TTL-enabled `IdempotencyKeys` table so network retries never double-deduct or double-credit stock.
 - **Strict Inventory Accounting:**
   ```text
-  verifiedQuantity = availableQuantity + reservedQuantity + pickedUpQuantity + inTransitQuantity + deliveredQuantity
+  verifiedQuantity = availableQuantity + reservedQuantity + pickedUpQuantity + inTransitQuantity + deliveredQuantity + missingQuantity
   ```
 
 ---
@@ -184,11 +182,12 @@ DAANLOOP/
 ## Roadmap
 
 - [x] Architecture, security model, REST `/v1` API contract, and DynamoDB transactional schema
-- [ ] **Phase 1 — Foundation:** Monorepo workspace, IaC stack, Cognito groups, DynamoDB tables, private S3 bucket, 3 drop locations
-- [ ] **Phase 2 — Anonymous Donor Module:** QR resolution, item/quantity UI, presigned S3 upload + EXIF sanitizer, token tracking
-- [ ] **Phase 3 — Volunteer & Inventory:** Pending queue by location, batch collection, physical verification, live verified inventory
-- [ ] **Phase 4 — NGO & Delivery:** NGO requests, atomic admin approval/reservation, dispatch, receipt confirmation & audit timeline
-- [ ] **Phase 5 — Post-MVP:** Smart collection prioritization, route optimization, duplicate photo detection, impact analytics
+- [x] **Phase 1 (Local) — Monorepo, Persistent SQLite Runtime & Shared Contracts:** Workspace setup, 10-table schema manifest, 57-route manifest, 3 drop locations, local staff RBAC
+- [x] **Phase 2 — Anonymous Donor Module:** QR scanner & resolution, item/quantity steppers, photo preview & presigned upload, Sharp EXIF/GPS scrubbing, HMAC tracking tokens & receipt download
+- [x] **Phase 3 — Volunteer & Inventory:** Pending queue by location with category totals & age, batch collection, physical verification, verified-only location-wise inventory
+- [x] **Phase 4 — NGO & Delivery:** NGO requests, atomic admin approval/reservation, delivery pickup/dispatch, NGO receipt & discrepancy confirmation, notifications, filters & audit timeline
+- [ ] **Phase 5 — AWS Provisioning & Live Deployment:** CDK IaC stack (DynamoDB, Cognito, private S3, Secrets Manager, bundled Lambdas, API Gateway + WAF, EventBridge/DLQ), Amplify hosting, live E2E & physical-phone QR verification
+- [ ] **Phase 6 — Post-MVP:** Smart collection prioritization, route optimization, duplicate photo detection, advanced impact analytics
 
 ---
 

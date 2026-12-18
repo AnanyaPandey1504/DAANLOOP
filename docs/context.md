@@ -62,32 +62,32 @@ Volunteers batch-collect donations by drop location, physically inspect and veri
 3. Frontend creates a `DRAFT` donation (`POST /v1/donations`) and requests a short-lived presigned S3 upload URL (`POST /v1/donations/{id}/photo-upload`).
 4. Donor captures a fresh photo → frontend uploads directly to private S3 (enforcing MIME type and max file size).
 5. Donor submits (`POST /v1/donations/{id}/submit` with an `Idempotency-Key`).
-6. Backend verifies the S3 object exists (`HeadObject`), strips EXIF metadata (e.g., GPS tags) asynchronously or on ingest to protect donor anonymity, transitions status to `PENDING_COLLECTION`, generates a cryptographically random tracking token, stores only its keyed hash, and returns `{ donationId, trackingToken }` **once**.
+6. Backend reads the staged S3 object, validates file magic bytes and dimensions, strips EXIF/GPS metadata synchronously via Sharp, writes the sanitized JPEG to `donations/`, transitions status to `PENDING_COLLECTION`, generates a cryptographically random tracking token, stores only its keyed HMAC-SHA256 hash, and returns `{ donationId, trackingToken }` **once**.
 7. EventBridge emits `DONATION_SUBMITTED` → notifies volunteers.
 
 ### Phase B: Grouped Volunteer Collection
 1. Volunteer logs in and views pending donations grouped by location and aggregated by category (with counts, pending age, and photos).
-2. Volunteer creates or accepts a **Collection Batch** for a location (`POST /v1/volunteer/batches`).
-3. Volunteer visits the drop point, collects items, and confirms physical pickup (`PATCH /v1/volunteer/batches/{id}/collect`).
+2. Volunteer creates or accepts a **Collection Batch** for a location (`POST /v1/collection-batches`, `POST /v1/collection-batches/{id}/assign`).
+3. Volunteer visits the drop point, collects items, and confirms physical pickup (`POST /v1/collection-batches/{id}/collect`).
 4. Donations in the batch transition to `COLLECTED`.
 
 ### Phase C: Physical Verification & Inventory Commit
-1. Volunteer inspects collected items, records actual usable quantities and rejected/damaged quantities (`PATCH /v1/volunteer/batches/{id}/verify` with `Idempotency-Key`).
+1. Volunteer inspects collected items, records actual usable quantities and rejected/damaged quantities (`POST /v1/collection-batches/{id}/verify` with `Idempotency-Key`).
 2. System compares declared vs. verified counts and logs discrepancies for auditing.
-3. Only **usable verified quantities** are atomically added to `verifiedQuantity` and `availableQuantity` in Inventory.
-4. **Bulk Attribution Rule:** When multiple anonymous donations are combined in a batch and per-donation attribution is impossible, verified counts are recorded at the **batch level** rather than fabricated per donor; linked donations transition to `VERIFIED` / `COMPLETED` (or `PARTIALLY_VERIFIED` if discrepancies exist).
+3. Only **usable verified quantities** are atomically added to `AVAILABLE` stock in `Inventory` for that collection location.
+4. **Bulk Attribution Rule:** When multiple anonymous donations are combined in a batch and per-donation attribution is impossible, verified counts are recorded at the **batch level** rather than fabricated per donor; linked donations transition to `VERIFIED` / `COMPLETED` (or `PARTIALLY_VERIFIED` / `REJECTED` if discrepancies exist).
 
 ### Phase D: NGO Request & Atomic Reservation
-1. NGO browses verified `AVAILABLE` inventory and submits a request (`POST /v1/ngo-requests`, optionally marked `urgent`).
-2. Admin reviews stock and approves, partially approves, or rejects (`PATCH /v1/admin/ngo-requests/{id}/approve` or `reject`).
-3. On approval, a DynamoDB `TransactWriteItems` operation conditionally checks `availableQuantity >= approvedQty`, decrements `availableQuantity`, increments `reservedQuantity`, updates request status, and writes an audit record.
-4. Admin creates a delivery task (`POST /v1/admin/deliveries`) and assigns a volunteer.
-5. **Dynamic Reallocation:** If an NGO cancels before dispatch (or admin releases a stalled reservation), reserved stock is atomically returned to `AVAILABLE` after confirming physical stock.
+1. NGO browses verified `AVAILABLE` inventory and submits a request (`POST /v1/ngos/requests`, optionally marked `urgent`).
+2. Admin reviews stock and approves, partially approves, or rejects (`POST /v1/admin/requests/{id}/approve` or `/reject`).
+3. On approval, a DynamoDB `TransactWriteItems` operation conditionally checks `AVAILABLE` quantity >= approved quantity per location, decrements `AVAILABLE`, increments `RESERVED`, updates request status, and writes an audit record.
+4. Admin creates a delivery task (`POST /v1/admin/deliveries`) and assigns a volunteer (`POST /v1/admin/deliveries/{id}/assign`).
+5. **Dynamic Reallocation:** If an NGO cancels before delivery creation (`POST /v1/ngos/requests/{id}/cancel`), reserved stock is atomically returned to `AVAILABLE`.
 
 ### Phase E: Delivery & Receipt Confirmation
-1. Assigned volunteer picks up reserved stock (`PICKED_UP`) and marks dispatch (`PATCH /v1/deliveries/{id}/dispatch` → `IN_TRANSIT`).
-2. NGO confirms receipt (`PATCH /v1/deliveries/{id}/confirm` with `Idempotency-Key`) or flags a discrepancy (`PATCH /v1/deliveries/{id}/discrepancy`).
-3. On confirmation, a single atomic transaction moves quantities from `inTransitQuantity` → `deliveredQuantity`, marks delivery `DELIVERED`, marks the parent NGO request `COMPLETED`, and logs the audit event.
+1. Assigned volunteer picks up reserved stock (`POST /v1/volunteers/deliveries/{id}/pickup` → `PICKED_UP`) and marks dispatch (`POST /v1/volunteers/deliveries/{id}/dispatch` → `IN_TRANSIT`).
+2. NGO confirms receipt (`POST /v1/ngos/deliveries/{id}/confirm` with `Idempotency-Key`) or flags a discrepancy (`POST /v1/ngos/deliveries/{id}/discrepancy` with `Idempotency-Key`).
+3. On confirmation, a single atomic transaction moves quantities from `IN_TRANSIT` → `DELIVERED` (and `MISSING` if short), marks delivery `DELIVERED` or `DISCREPANCY`, marks the parent NGO request `COMPLETED`, and logs the audit event.
 
 ---
 
@@ -99,13 +99,13 @@ Volunteers batch-collect donations by drop location, physically inspect and veri
 ### Inventory Quantity States (Per Category)
 Every category maintains the invariant:
 ```text
-verifiedQuantity = availableQuantity + reservedQuantity + pickedUpQuantity + inTransitQuantity + deliveredQuantity (+ audited adjustments)
+verifiedQuantity = availableQuantity + reservedQuantity + pickedUpQuantity + inTransitQuantity + deliveredQuantity + missingQuantity (+ audited adjustments)
 ```
 All quantity fields must remain `>= 0` at all times via DynamoDB condition expressions.
 
 ### Controlled Clothing Categories (Initial Taxonomy)
 Validated centrally via Zod (shared across frontend and backend):
-`shirts`, `jeans`, `trousers`, `sweaters`, `jackets`, `blankets`, `shawls`, `kids_wear`, `other` *(extensible via config)*.
+`shirts`, `jeans`, `trousers`, `sweaters`, `jackets`, `blankets`, `shawls`, `kids_wear`, `thermals`, `socks`, `other` *(extensible via config)*.
 
 ---
 
@@ -126,16 +126,16 @@ Validated centrally via Zod (shared across frontend and backend):
 
 ## 8. Data Model (DynamoDB Entities)
 
-1. **`Locations`**: `locationId` (PK), `locationName`, `qrReference` (GSI), `active`, `createdAt`
-2. **`Donations`**: `donationId` (PK), `locationId` (GSI with `status`), `declaredItems`, `photoKey`, `status`, `submittedAt`, `collectionBatchId`, `verifiedItems`, `verifiedAt`, `ttl` *(for `DRAFT` cleanup)*
-3. **`TrackingTokens`**: `tokenHash` (PK — HMAC-SHA256 with server pepper), `donationId`, `createdAt`, `expiresAt` *(isolated IAM policy; never readable by staff/NGO endpoints)*
-4. **`CollectionBatches`**: `batchId` (PK), `locationId`, `donationIds`, `assignedVolunteerId`, `status`, `collectedAt`, `verifiedItems`, `rejectedItems`, `createdAt`
-5. **`Inventory`**: `inventoryId` / `category` (PK), `verifiedQuantity`, `availableQuantity`, `reservedQuantity`, `pickedUpQuantity`, `inTransitQuantity`, `deliveredQuantity`, `version`, `updatedAt`
-6. **`NgoRequests`**: `requestId` (PK), `ngoId` (GSI), `requestedItems`, `approvedItems`, `reservedItems`, `urgent`, `status`, `requestedAt`, `approvedAt`
-7. **`Deliveries`**: `deliveryId` (PK), `requestId`, `ngoId`, `volunteerId` (GSI), `items`, `dispatchTime`, `deliveryTime`, `status`, `confirmation`, `discrepancyNotes`
-8. **`AuditLogs`**: `eventId` (PK), `entityType`, `entityId` (GSI), `action`, `performedBy` *(staff Cognito sub or `ANONYMOUS_DONOR`)*, `timestamp`, `previousStatus`, `newStatus`, `details`
-9. **`Notifications`**: `notificationId` (PK), `recipientId` / `role` (GSI), `type`, `payload`, `read`, `createdAt`
-10. **`IdempotencyKeys`**: `idempotencyKey` (PK), `operation`, `statusCode`, `responseBody`, `ttl`
+1. **`Locations`**: `locationId` (PK), `locationName`, `qrReference` (`QrReferenceIndex` GSI), `active`, `storageNote`, `createdAt`, `updatedAt`
+2. **`Donations`**: `donationId` (PK), `locationId` (`LocationStatusIndex` GSI with `statusSubmittedAt`), `collectionBatchId` (`BatchIndex` GSI with `donationId`), `declaredItems`, `photoKey`, `status`, `submittedAt`, `verifiedItems`, `verifiedAt`, `ttl` *(for `DRAFT` cleanup)*
+3. **`TrackingTokens`**: `tokenHash` (PK — HMAC-SHA256 with server pepper), `donationId`, `createdAt`, `expiresAt` *(TTL; isolated IAM policy — never readable by staff/NGO endpoints)*
+4. **`CollectionBatches`**: `batchId` (PK), `locationId` (`LocationBatchIndex` GSI), `donationIds`, `assignedVolunteerId` (`VolunteerBatchIndex` GSI), `status`, `collectedAt`, `verification`, `createdAt`
+5. **`Inventory`**: `PK = locationId`, `SK = category#status`, `GSI1` (`GSI1PK = status`, `GSI1SK = category#locationId`), `quantity`, `version`, `updatedAt` *(statuses: `AVAILABLE`, `RESERVED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `MISSING`)*
+6. **`NgoRequests`**: `requestId` (PK), `ngoId` (`NgoIndex` GSI), `status` (`StatusIndex` GSI), `requestedItems`, `approvedItems`, `reservedAllocations`, `urgent`, `requestedAt`, `approvedAt`, `rejectionReason`
+7. **`Deliveries`**: `deliveryId` (PK), `requestId`, `ngoId` (`NgoDeliveryIndex` GSI), `assignedVolunteerId` (`VolunteerDeliveryIndex` GSI), `approvedItems`, `reservedAllocations`, `status`, `assignedAt`, `pickedUpAt`, `dispatchedAt`, `confirmedAt`, `discrepancy`
+8. **`AuditLogs`**: `entityKey` (PK), `timestampEventId` (SK), `performedBy` (`ActorIndex` GSI — Cognito `sub` or `ANONYMOUS_DONOR`), `eventId`, `entityType`, `entityId`, `action`, `timestamp`, `previousStatus`, `newStatus`, `details`
+9. **`Notifications`**: `recipientUserId` (PK; dedup locks stored in `DEDUP#<userId>` partition), `sk` (`createdAt#notificationId`), `notificationId`, `recipientRole`, `eventType`, `title`, `message`, `isRead`, `readAt`, `createdAt`, `ttl` *(90-day TTL)*
+10. **`IdempotencyKeys`**: `idempotencyKey` (PK), `operation`, `statusCode`, `responseBody`, `createdAt`, `ttl` *(24-hour TTL)*
 
 ---
 
@@ -153,48 +153,50 @@ Validated centrally via Zod (shared across frontend and backend):
 - `POST /v1/donations/track` — Check status & sanitized summary using `{ donationId, trackingToken }` in request body (never in URL/query params)
 
 ### Volunteer (`VOLUNTEER` or `ADMIN`)
-- `GET /v1/volunteer/me` — Profile
-- `GET /v1/volunteer/tasks` — Assigned collection & delivery tasks
-- `GET /v1/volunteer/donations/pending` — Pending queue (filterable by `locationId`, includes category aggregates)
-- `GET /v1/volunteer/donations/{id}` — Donation details + short-lived presigned photo view URL
-- `POST /v1/volunteer/batches` — Create collection batch
-- `PATCH /v1/volunteer/batches/{id}/assign` — Assign volunteer
-- `PATCH /v1/volunteer/batches/{id}/collect` — Confirm physical collection
-- `PATCH /v1/volunteer/batches/{id}/verify` — Submit verified & rejected quantities (`Idempotency-Key`)
+- `GET /v1/volunteers/me` — Profile
+- `GET /v1/volunteers/tasks` — Assigned collection & delivery tasks
+- `GET /v1/volunteers/pending-donations` — Pending queue (filterable by `locationId`)
+- `GET /v1/volunteers/donations/{id}` & `GET /v1/volunteers/donations/{id}/photo` — Donation details + short-lived presigned photo view URL
+- `POST /v1/collection-batches` — Create collection batch
+- `POST /v1/collection-batches/{id}/assign` — Assign volunteer
+- `POST /v1/collection-batches/{id}/collect` — Confirm physical collection
+- `POST /v1/collection-batches/{id}/verify` — Submit verified & rejected quantities (`Idempotency-Key`)
 
 ### Inventory (Authenticated Staff; Write Restricted to `ADMIN` / Verification Flow)
 - `GET /v1/inventory` — Live verified inventory
 - `GET /v1/inventory/summary` — Category-wise summary
 - `GET /v1/inventory/locations` — Location-wise breakdown
-- `PATCH /v1/inventory/{category}` — Audited admin adjustment
+- `PATCH /v1/admin/inventory/{category}` — Audited admin adjustment
 
-### NGO (`NGO` or `ADMIN`)
-- `GET /v1/ngo/profile` — NGO profile
-- `GET /v1/ngo/inventory` — Available verified stock only
-- `POST /v1/ngo-requests` — Submit clothing request
-- `GET /v1/ngo-requests` / `GET /v1/ngo-requests/{id}` — List/detail own requests
-- `PATCH /v1/ngo-requests/{id}/cancel` — Cancel eligible request
+### NGO (`NGO`)
+- `GET /v1/ngos/me` — NGO profile
+- `GET /v1/ngos/inventory` — Available verified stock only
+- `POST /v1/ngos/requests` — Submit clothing request
+- `GET /v1/ngos/requests` / `GET /v1/ngos/requests/{id}` — List/detail own requests
+- `POST /v1/ngos/requests/{id}/cancel` — Cancel eligible request
 
 ### Admin (`ADMIN`)
 - `GET /v1/admin/dashboard` — Operational overview metrics
-- `GET /v1/admin/donations` — All donations
-- `GET /v1/admin/volunteers` / `POST /v1/admin/volunteers` — Manage/invite volunteers
-- `GET /v1/admin/ngos` / `POST /v1/admin/ngos` — Manage/approve NGOs
-- `PATCH /v1/admin/ngo-requests/{id}/approve` — Approve or partially approve (`Idempotency-Key`)
-- `PATCH /v1/admin/ngo-requests/{id}/reject` — Reject request
-- `POST /v1/admin/deliveries` — Create & assign delivery task
-- `GET /v1/admin/audit` — Audit timeline
+- `GET /v1/admin/donations` / `GET /v1/admin/donations/{id}` — All donations
+- `GET /v1/admin/volunteers` / `POST /v1/admin/volunteers` / `PATCH /v1/admin/volunteers/{id}` — Manage/invite volunteers
+- `GET /v1/admin/ngos` / `POST /v1/admin/ngos` / `PATCH /v1/admin/ngos/{id}` — Manage/approve NGOs
+- `PATCH /v1/admin/locations/{id}` / `PATCH /v1/admin/locations/{id}/rotate-qr` — Pause/resume drop points, storage notes, and QR rotation
+- `POST /v1/admin/requests/{id}/approve` — Approve or partially approve (`Idempotency-Key`)
+- `POST /v1/admin/requests/{id}/reject` — Reject request
+- `POST /v1/admin/deliveries` / `POST /v1/admin/deliveries/{id}/assign` — Create & assign delivery task
+- `GET /v1/admin/audit` — Audit timeline (filterable by `entityType`, `entityId`, `performedBy`)
 - `GET /v1/admin/analytics` — Impact & efficiency analytics
 
 ### Delivery (`VOLUNTEER`, `NGO`, `ADMIN` — scoped by role/assignment)
-- `GET /v1/deliveries` / `GET /v1/deliveries/{id}` — Authorized delivery records
-- `PATCH /v1/deliveries/{id}/dispatch` — Volunteer marks dispatched
-- `PATCH /v1/deliveries/{id}/confirm` — NGO confirms receipt (`Idempotency-Key`)
-- `PATCH /v1/deliveries/{id}/discrepancy` — NGO reports delivery discrepancy
+- `GET /v1/volunteers/deliveries` / `GET /v1/ngos/deliveries` / `GET /v1/admin/deliveries` — Authorized delivery records
+- `POST /v1/volunteers/deliveries/{id}/pickup` — Volunteer confirms pickup (`RESERVED` → `PICKED_UP`)
+- `POST /v1/volunteers/deliveries/{id}/dispatch` — Volunteer marks dispatched (`PICKED_UP` → `IN_TRANSIT`)
+- `POST /v1/ngos/deliveries/{id}/confirm` — NGO confirms receipt (`Idempotency-Key`)
+- `POST /v1/ngos/deliveries/{id}/discrepancy` — NGO reports delivery discrepancy (`Idempotency-Key`)
 
 ### Notifications (Authenticated)
 - `GET /v1/notifications` — List user/role notifications
-- `PATCH /v1/notifications/{id}/read` — Mark read
+- `POST /v1/notifications/{id}/read` — Mark read
 
 ---
 

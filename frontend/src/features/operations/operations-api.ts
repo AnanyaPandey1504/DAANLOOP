@@ -11,6 +11,7 @@ export interface StaffDonation {
   locationName: string;
   declaredItems: DonationItem[];
   status: DonationStatus;
+  submittedAt?: string;
 }
 
 export interface Batch {

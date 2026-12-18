@@ -1,7 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { LogOut } from 'lucide-react';
+import { apiFetch } from '@/lib/api-client';
 import { authProvider } from '@/lib/auth-provider';
 import { Button } from '@/components/ui/Button';
 
@@ -13,6 +14,20 @@ export function PortalShell({ children, section, nav = [], signedIn = false }: {
 }) {
   const navigate = useNavigate();
   const client = useQueryClient();
+  const hasNotificationsNav = signedIn && nav.some((item) => item.to.endsWith('/notifications'));
+  const unread = useQuery({
+    queryKey: ['operations', 'notifications', 'unread-badge'],
+    queryFn: ({ signal }) =>
+      apiFetch<{ read?: boolean; isRead?: boolean }[]>('/notifications?limit=20', {
+        signal,
+        token: authProvider.getAccessToken(),
+      }),
+    enabled: hasNotificationsNav && Boolean(authProvider.getAccessToken()),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const unreadCount = unread.data?.filter((item) => !(item.read ?? item.isRead)).length ?? 0;
+
   return (
     <div className="portal-page min-h-dvh bg-winter-sky text-pine">
       <a href="#portal-content" className="sr-only focus:not-sr-only focus:absolute focus:z-10 focus:bg-surface focus:p-3">Skip to content</a>
@@ -23,7 +38,19 @@ export function PortalShell({ children, section, nav = [], signedIn = false }: {
             <span className="border-l border-frost pl-3 text-sm font-semibold text-frost-muted">{section}</span>
           </Link>
           <nav aria-label={section} className="flex flex-wrap items-center gap-1">
-            {nav.map(({ to, label }) => <NavLink key={to} end to={to} className={({ isActive }) => 'rounded-lg px-3 py-2 text-sm font-semibold ' + (isActive ? 'bg-pine-soft text-pine' : 'text-pine-body hover:bg-frost-soft')}>{label}</NavLink>)}
+            {nav.map(({ to, label }) => {
+              const showBadge = to.endsWith('/notifications') && unreadCount > 0;
+              return (
+                <NavLink key={to} end to={to} className={({ isActive }) => 'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold ' + (isActive ? 'bg-pine-soft text-pine' : 'text-pine-body hover:bg-frost-soft')}>
+                  {label}
+                  {showBadge && (
+                    <span aria-label={unreadCount + ' unread notifications'} className="rounded-full bg-berry px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
+                      {unreadCount >= 20 ? '20+' : unreadCount}
+                    </span>
+                  )}
+                </NavLink>
+              );
+            })}
             {signedIn && <Button variant="ghost" size="sm" onClick={() => {
               authProvider.logout();
               client.clear();

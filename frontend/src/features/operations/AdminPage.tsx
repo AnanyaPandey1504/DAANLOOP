@@ -5,7 +5,7 @@ import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NgoRequestStatusBadge } from '@/features/ngo/components/NgoRequestStatusBadge';
 import type { NgoRequestRecord } from '@/features/ngo/types/ngo-request.types';
 import { DropPointQr } from './DropPointQr';
-import { ActionError, InventoryTable, PageTitle, QueryContent } from './OperationsParts';
+import { ActionError, DonationPhoto, formatRelativeAge, InventoryTable, PageTitle, QueryContent } from './OperationsParts';
 import { label, useStaffAction, useStaffQuery, type Dashboard, type StockRow, type StaffAccount, type Batch } from './operations-api';
 
 const tabs = ['Requests', 'Donations', 'Collections', 'Inventory', 'Deliveries', 'Directory', 'Analytics', 'Activity'] as const;
@@ -13,6 +13,10 @@ const tabs = ['Requests', 'Donations', 'Collections', 'Inventory', 'Deliveries',
 export function AdminPage() {
   const dashboard = useStaffQuery<Dashboard>('/admin/dashboard');
   const [tab, setTab] = useState<typeof tabs[number]>('Requests');
+  const [donationStatusFilter, setDonationStatusFilter] = useState('');
+  const [donationLocationFilter, setDonationLocationFilter] = useState('');
+  const [auditRoleFilter, setAuditRoleFilter] = useState('');
+  const [auditSearch, setAuditSearch] = useState('');
   return <PortalShell section="Admin portal" signedIn nav={[{ to: '/admin', label: 'Dashboard' }, { to: '/admin/notifications', label: 'Notifications' }]}>
     <div className="space-y-6">
       <PageTitle title="Campus operations">Review stock requests, manage inventory, and follow collection and delivery.</PageTitle>
@@ -32,12 +36,43 @@ export function AdminPage() {
           {data.requests.length === 0 && <p className="portal-panel text-frost-muted">No stock requests yet.</p>}
           {[...data.requests].reverse().map((request) => <RequestReview key={request.requestId} request={request} assigned={data.deliveries.some((delivery) => delivery.requestId === request.requestId)} volunteers={data.volunteers} ngos={data.ngos} inventory={data.inventory} />)}
         </section>}
-        {tab === 'Donations' && <section className="portal-panel space-y-3">
-          <h2 className="font-display text-xl font-semibold">Submitted donations</h2>
-          {data.donations.length === 0 ? <p className="text-frost-muted">No submitted donations yet.</p> : <ul className="divide-y divide-frost">{data.donations.map((row) => <li key={row.donationId} className="flex flex-wrap items-center justify-between gap-2 py-3">
-            <div><p className="font-mono font-semibold">{row.donationId}</p><p className="text-sm text-frost-muted">{row.locationName} · {row.declaredItems.map((item) => item.quantity + ' ' + label(item.category)).join(', ')}</p></div>
-            <StatusBadge status={row.status} />
-          </li>)}</ul>}
+        {tab === 'Donations' && <section className="portal-panel space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h2 className="font-display text-xl font-semibold">Submitted donations</h2>
+            <div className="flex flex-wrap gap-2">
+              <label className="text-xs font-semibold">Location
+                <select className="portal-field mt-1 text-sm" value={donationLocationFilter} onChange={(e) => setDonationLocationFilter(e.target.value)}>
+                  <option value="">All locations</option>
+                  {data.locations.map((loc) => <option key={loc.locationId} value={loc.locationId}>{loc.locationName}</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-semibold">Status
+                <select className="portal-field mt-1 text-sm" value={donationStatusFilter} onChange={(e) => setDonationStatusFilter(e.target.value)}>
+                  <option value="">All statuses</option>
+                  {['PENDING_COLLECTION', 'COLLECTED', 'VERIFIED', 'PARTIALLY_VERIFIED', 'REJECTED', 'COMPLETED'].map((s) => (
+                    <option key={s} value={s}>{label(s)}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+          {(() => {
+            const filtered = data.donations.filter((row) =>
+              (!donationLocationFilter || row.locationId === donationLocationFilter) &&
+              (!donationStatusFilter || row.status === donationStatusFilter)
+            );
+            return filtered.length === 0 ? <p className="text-frost-muted">No matching donations.</p> : <ul className="divide-y divide-frost">{filtered.map((row) => <li key={row.donationId} className="flex flex-wrap items-start justify-between gap-3 py-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-mono font-semibold">{row.donationId}</p>
+                  <StatusBadge status={row.status} />
+                  {row.submittedAt && <span className="text-xs text-frost-muted">· {formatRelativeAge(row.submittedAt)}</span>}
+                </div>
+                <p className="text-sm text-frost-muted">{row.locationName} · {row.declaredItems.map((item) => item.quantity + ' ' + label(item.category)).join(', ')}</p>
+              </div>
+              <DonationPhoto donationId={row.donationId} />
+            </li>)}</ul>;
+          })()}
         </section>}
         {tab === 'Collections' && <section className="space-y-3">
           <h2 className="font-display text-xl font-semibold">Collection batches</h2>
@@ -88,11 +123,36 @@ export function AdminPage() {
           </div>)}
           {!data.inventory.some((row) => row.available > 0) && <p className="text-frost-muted">Available stock will appear here after verification.</p>}
         </section>}
-        {tab === 'Activity' && <section className="portal-panel space-y-3">
-          <h2 className="font-display text-xl font-semibold">Audit activity</h2>
-          {data.audits.length === 0 ? <p className="text-frost-muted">Activity will appear here as you use the portals.</p> : <ol className="divide-y divide-frost">{data.audits.map((event, index) => <li key={event.auditId ?? event.at + event.subject + index} className="py-3">
-            <p className="capitalize">{label(event.action)}</p><p className="break-all font-mono text-xs text-frost-muted">{event.subject} · {event.role} · {new Date(event.at).toLocaleString()}</p>{typeof event.metadata?.reason === 'string' && <p className="text-sm text-pine-body">{event.metadata.reason}</p>}
-          </li>)}</ol>}
+        {tab === 'Activity' && <section className="portal-panel space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h2 className="font-display text-xl font-semibold">Audit activity</h2>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="text-xs font-semibold">Actor role
+                <select className="portal-field mt-1 text-sm" value={auditRoleFilter} onChange={(e) => setAuditRoleFilter(e.target.value)}>
+                  <option value="">All roles</option>
+                  {['ANONYMOUS_DONOR', 'VOLUNTEER', 'NGO', 'ADMIN', 'SYSTEM'].map((role) => (
+                    <option key={role} value={role}>{label(role)}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold">Search action or ID
+                <input className="portal-field mt-1 text-sm" placeholder="e.g. REQ-, STOCK_ADJUSTED" value={auditSearch} onChange={(e) => setAuditSearch(e.target.value)} />
+              </label>
+              {(auditRoleFilter || auditSearch) && (
+                <Button size="sm" variant="ghost" onClick={() => { setAuditRoleFilter(''); setAuditSearch(''); }}>Clear</Button>
+              )}
+            </div>
+          </div>
+          {(() => {
+            const needle = auditSearch.trim().toLowerCase();
+            const filtered = data.audits.filter((event) =>
+              (!auditRoleFilter || event.role === auditRoleFilter) &&
+              (!needle || event.action.toLowerCase().includes(needle) || event.subject.toLowerCase().includes(needle))
+            );
+            return filtered.length === 0 ? <p className="text-frost-muted">No matching activity entries.</p> : <ol className="divide-y divide-frost">{filtered.map((event, index) => <li key={event.auditId ?? event.at + event.subject + index} className="py-3">
+              <p className="capitalize">{label(event.action)}</p><p className="break-all font-mono text-xs text-frost-muted">{event.subject} · {event.role} · {new Date(event.at).toLocaleString()}</p>{typeof event.metadata?.reason === 'string' && <p className="text-sm text-pine-body">{event.metadata.reason}</p>}
+            </li>)}</ol>;
+          })()}
         </section>}
       </>}</QueryContent>
     </div>

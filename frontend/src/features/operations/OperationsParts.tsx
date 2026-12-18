@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
+import { API_BASE_URL } from '@/lib/api-client';
+import { authProvider } from '@/lib/auth-provider';
 import { Button } from '@/components/ui/Button';
 import { label, type StockRow } from './operations-api';
 
@@ -15,6 +17,61 @@ export function ActionError({ error }: { error: Error | null }) {
 
 export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
   return <div><h1 className="portal-title">{title}</h1>{children && <p className="mt-2 text-pine-body">{children}</p>}</div>;
+}
+
+export function formatRelativeAge(iso?: string): string {
+  if (!iso) return '';
+  const diffMs = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(diffMs) || diffMs < 60_000) return 'just now';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+export function DonationPhoto({ donationId }: { donationId: string }) {
+  const [source, setSource] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    let objectUrl = '';
+    const token = authProvider.getAccessToken();
+    setLoading(true);
+    setError('');
+    void fetch(API_BASE_URL + '/volunteers/donations/' + encodeURIComponent(donationId) + '/photo', {
+      signal: controller.signal,
+      headers: token && ((!token.startsWith('local-demo-') && !token.startsWith('local-session-')) || API_BASE_URL === '/v1') ? { Authorization: 'Bearer ' + token } : {},
+    }).then(async (response) => {
+      if (!response.ok) throw new Error('Photo unavailable.');
+      let imageResponse = response;
+      if (response.headers.get('content-type')?.includes('json')) {
+        const data = await response.json();
+        imageResponse = await fetch(data.data.photoUrl, { signal: controller.signal });
+      }
+      if (!imageResponse.ok || !imageResponse.headers.get('content-type')?.startsWith('image/')) throw new Error('Photo unavailable.');
+      const blob = await imageResponse.blob();
+      if (controller.signal.aborted) return;
+      objectUrl = URL.createObjectURL(blob);
+      setSource(objectUrl);
+    }).catch(() => { if (!controller.signal.aborted) setError('Photo unavailable.'); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [donationId, open]);
+
+  return <div className="space-y-2">
+    <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => { setSource(''); setOpen(!open); }}>{open ? 'Hide photo' : 'View photo'}</Button>
+    {open && loading && <p role="status">Loading photo…</p>}
+    {open && error && <p role="alert" className="text-berry">{error}</p>}
+    {open && source && <img className="max-h-56 max-w-full rounded-lg" src={source} alt="Clothing in this donation" />}
+  </div>;
 }
 
 export function InventoryTable({ rows, staff = false }: { rows: Pick<StockRow, 'category' | 'available'>[]; staff?: boolean }) {
