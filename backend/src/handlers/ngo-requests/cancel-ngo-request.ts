@@ -1,4 +1,5 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
+import { DynamoDBAuditLogsRepository } from '../../shared/audit';
 import { requireRole } from '../../shared/auth';
 import { errorResponse, successResponse } from '../../shared/response';
 import { validateWithSchema } from '../../shared/validation';
@@ -9,7 +10,9 @@ import { NgoRequestsService } from '../../modules/ngo-requests/ngo-requests.serv
 
 const ngoRequestsService = new NgoRequestsService(
   new NgoRequestsRepository(),
-  new MockInventoryService()
+  new MockInventoryService(),
+  undefined,
+  new DynamoDBAuditLogsRepository()
 );
 
 /**

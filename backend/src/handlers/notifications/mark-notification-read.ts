@@ -1,4 +1,5 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
+import { DynamoDBAuditLogsRepository } from '../../shared/audit';
 import { requireRole } from '../../shared/auth';
 import { errorResponse, successResponse } from '../../shared/response';
 import { validateWithSchema } from '../../shared/validation';
@@ -7,7 +8,8 @@ import { notificationIdParamSchema } from '../../modules/notifications/notificat
 import { NotificationsService } from '../../modules/notifications/notifications.service';
 
 const notificationsService = new NotificationsService(
-  new NotificationsRepository()
+  new NotificationsRepository(),
+  new DynamoDBAuditLogsRepository()
 );
 
 /**

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ConflictError,
   ForbiddenError,
+  InternalError,
   NotFoundError,
   ValidationError,
 } from '../shared/errors';
@@ -138,9 +139,17 @@ describe('DeliveriesService', () => {
       markDiscrepancy: vi.fn().mockResolvedValue(discrepancy),
     } as unknown as DeliveriesRepository;
 
+    const invService: InventoryDeliveryService = {
+      markPickedUp: vi.fn(),
+      markInTransit: vi.fn(),
+      confirmDelivered: vi.fn().mockResolvedValue(undefined),
+      recordDiscrepancy: vi.fn().mockResolvedValue(undefined),
+    };
+
     const service = new DeliveriesService(
       deliveriesRepo,
-      {} as NgoRequestsRepository
+      {} as NgoRequestsRepository,
+      invService
     );
 
     await expect(service.getNgoDelivery('ngo-other', 'DEL-1')).rejects.toBeInstanceOf(
@@ -149,7 +158,11 @@ describe('DeliveriesService', () => {
 
     const confirmRes = await service.confirmDelivery('ngo-1', 'DEL-1');
     expect(confirmRes.delivery.status).toBe('DELIVERED');
-    expect(confirmRes.inventorySyncPending).toBe(true);
+    expect(confirmRes.inventorySyncPending).toBe(false);
+    expect(invService.confirmDelivered).toHaveBeenCalledWith(
+      inTransit.reservedAllocations,
+      'DEL-1'
+    );
 
     await expect(
       service.reportDiscrepancy('ngo-1', 'DEL-1', {
@@ -319,7 +332,11 @@ describe('DeliveriesService', () => {
       }),
     } as unknown as DeliveriesRepository;
     await expect(
-      new DeliveriesService(dupStoredRepo, {} as NgoRequestsRepository).reportDiscrepancy(
+      new DeliveriesService(
+        dupStoredRepo,
+        {} as NgoRequestsRepository,
+        invService
+      ).reportDiscrepancy(
         'ngo-1',
         'DEL-1',
         {
@@ -335,5 +352,96 @@ describe('DeliveriesService', () => {
         }
       )
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('rejects mutations when InventoryDeliveryService is missing and supports retry after partial failure', async () => {
+    const assigned: DeliveryRecord = {
+      ...baseDelivery,
+      status: 'ASSIGNED',
+      assignedVolunteerId: 'vol-1',
+    };
+    const pickedUp: DeliveryRecord = { ...assigned, status: 'PICKED_UP' };
+
+    const repoNoInv = {
+      getDeliveryById: vi.fn().mockResolvedValue(assigned),
+    } as unknown as DeliveriesRepository;
+
+    await expect(
+      new DeliveriesService(repoNoInv, {} as NgoRequestsRepository).pickupDelivery(
+        'vol-1',
+        'DEL-1'
+      )
+    ).rejects.toBeInstanceOf(InternalError);
+
+    const invService: InventoryDeliveryService = {
+      markPickedUp: vi.fn().mockResolvedValue(undefined),
+      markInTransit: vi.fn(),
+      confirmDelivered: vi.fn(),
+      recordDiscrepancy: vi.fn(),
+    };
+
+    const retryRepo = {
+      getDeliveryById: vi.fn().mockResolvedValue(assigned),
+      markPickedUp: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Transient DDB write error'))
+        .mockResolvedValueOnce(pickedUp),
+    } as unknown as DeliveriesRepository;
+
+    const retryService = new DeliveriesService(
+      retryRepo,
+      {} as NgoRequestsRepository,
+      invService
+    );
+
+    await expect(retryService.pickupDelivery('vol-1', 'DEL-1')).rejects.toThrow(
+      'Transient DDB write error'
+    );
+    const retryRes = await retryService.pickupDelivery('vol-1', 'DEL-1');
+    expect(retryRes.delivery.status).toBe('PICKED_UP');
+    expect(invService.markPickedUp).toHaveBeenCalledTimes(2);
+  });
+
+  it('prevents concurrent duplicate pickup via DeliveriesRepository conditional write (409)', async () => {
+    const assigned: DeliveryRecord = {
+      ...baseDelivery,
+      status: 'ASSIGNED',
+      assignedVolunteerId: 'vol-1',
+    };
+    const pickedUp: DeliveryRecord = { ...assigned, status: 'PICKED_UP' };
+
+    const invService: InventoryDeliveryService = {
+      markPickedUp: vi.fn().mockResolvedValue(undefined),
+      markInTransit: vi.fn(),
+      confirmDelivered: vi.fn(),
+      recordDiscrepancy: vi.fn(),
+    };
+
+    const raceRepo = {
+      getDeliveryById: vi.fn().mockResolvedValue(assigned),
+      markPickedUp: vi
+        .fn()
+        .mockResolvedValueOnce(pickedUp)
+        .mockRejectedValueOnce(
+          new ConflictError('Only ASSIGNED deliveries assigned to you can be marked picked up')
+        ),
+    } as unknown as DeliveriesRepository;
+
+    const raceService = new DeliveriesService(
+      raceRepo,
+      {} as NgoRequestsRepository,
+      invService
+    );
+
+    const [first, second] = await Promise.allSettled([
+      raceService.pickupDelivery('vol-1', 'DEL-1'),
+      raceService.pickupDelivery('vol-1', 'DEL-1'),
+    ]);
+
+    expect(first.status).toBe('fulfilled');
+    expect(second.status).toBe('rejected');
+    if (second.status === 'rejected') {
+      expect(second.reason).toBeInstanceOf(ConflictError);
+    }
   });
 });

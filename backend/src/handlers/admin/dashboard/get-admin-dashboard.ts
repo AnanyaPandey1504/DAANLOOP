@@ -1,11 +1,19 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { requireRole } from '../../../shared/auth';
+import { CognitoDirectoryAdapter } from '../../../shared/cognito-directory';
 import { errorResponse, successResponse } from '../../../shared/response';
+import { DynamoDBInventoryRepository } from '../../../repositories/dynamodbInventoryRepository';
+import { InventoryService } from '../../../services/inventoryService';
 import { AdminDashboardRepository } from '../../../modules/admin/dashboard/dashboard.repository';
 import { AdminDashboardService } from '../../../modules/admin/dashboard/dashboard.service';
+import { InventoryMetricsAdapter } from '../../../modules/admin/dashboard/inventory-metrics.adapter';
 
+const inventoryService = new InventoryService(new DynamoDBInventoryRepository());
 const dashboardService = new AdminDashboardService(
-  new AdminDashboardRepository()
+  new AdminDashboardRepository(),
+  undefined,
+  new InventoryMetricsAdapter(inventoryService),
+  new CognitoDirectoryAdapter()
 );
 
 /**

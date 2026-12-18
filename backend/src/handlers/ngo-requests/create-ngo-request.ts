@@ -1,15 +1,22 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { requireRole } from '../../shared/auth';
+import { DynamoDBAuditLogsRepository } from '../../shared/audit';
+import { EventBridgePublisher } from '../../shared/event-publisher';
 import { errorResponse, successResponse } from '../../shared/response';
 import { parseJsonBody } from '../../shared/validation';
-import { MockInventoryService } from '../../modules/inventory/mock-inventory.service';
+import { DynamoDBInventoryRepository } from '../../repositories/dynamodbInventoryRepository';
+import { InventoryService } from '../../services/inventoryService';
+import { InventoryReadAdapter } from '../../modules/inventory/inventory-read.adapter';
 import { NgoRequestsRepository } from '../../modules/ngo-requests/ngo-requests.repository';
 import { createNgoRequestSchema } from '../../modules/ngo-requests/ngo-requests.schema';
 import { NgoRequestsService } from '../../modules/ngo-requests/ngo-requests.service';
 
+const inventoryService = new InventoryService(new DynamoDBInventoryRepository());
 const ngoRequestsService = new NgoRequestsService(
   new NgoRequestsRepository(),
-  new MockInventoryService()
+  new InventoryReadAdapter(inventoryService),
+  new EventBridgePublisher(),
+  new DynamoDBAuditLogsRepository()
 );
 
 /**

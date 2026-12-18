@@ -16,13 +16,25 @@ import type {
   StockAllocation,
 } from "../types/inventory.types";
 
+import type {
+  ReservedAllocation,
+} from "../modules/ngo-requests/ngo-requests.types";
+
+import type {
+  DeliveryDiscrepancyItem,
+} from "../modules/deliveries/deliveries.types";
+
+import type {
+  InventoryDeliveryService,
+} from "../modules/deliveries/inventory-delivery.interface";
+
 import {
   InventoryNotFoundError,
   InventoryValidationError,
   InventoryVersionConflictError,
 } from "../errors/inventoryErrors";
 
-export class InventoryService {
+export class InventoryService implements InventoryDeliveryService {
   constructor(
     private readonly inventoryRepository: InventoryRepository
   ) {}
@@ -146,8 +158,6 @@ export class InventoryService {
    *
    * Identical retries return the original allocations.
    * Reusing a requestId with different allocations must fail.
-   *
-   * Repository-level typed errors are propagated directly.
    */
   async reserveStock(
     allocations: StockAllocation[],
@@ -168,7 +178,6 @@ export class InventoryService {
       );
     }
 
-    // Validate and normalize allocations.
     const allocationMap = new Map<string, StockAllocation>();
 
     for (const allocation of allocations) {
@@ -229,8 +238,6 @@ export class InventoryService {
       }
     }
 
-    // Sort to ensure identical allocations produce
-    // the same fingerprint.
     const normalizedAllocations = Array.from(
       allocationMap.values()
     ).sort((a, b) => {
@@ -246,8 +253,6 @@ export class InventoryService {
       normalizedAllocations
     );
 
-    // Repository handles reservation conflicts and throws
-    // typed domain errors. Unexpected errors propagate unchanged.
     const reservation =
       await this.inventoryRepository.reserveStock(
         normalizedAllocations,
@@ -256,5 +261,74 @@ export class InventoryService {
       );
 
     return reservation.allocations;
+  }
+
+  /**
+   * Mark reserved clothing as picked up by the volunteer.
+   *
+   * RESERVED -> PICKED_UP
+   */
+  async markPickedUp(
+    allocations: ReservedAllocation[],
+    deliveryId: string
+  ): Promise<void> {
+    await this.inventoryRepository.transitionInventory(
+      allocations,
+      deliveryId,
+      "PICKED_UP"
+    );
+  }
+
+  /**
+   * Mark picked-up clothing as in transit.
+   *
+   * PICKED_UP -> IN_TRANSIT
+   */
+  async markInTransit(
+    allocations: ReservedAllocation[],
+    deliveryId: string
+  ): Promise<void> {
+    await this.inventoryRepository.transitionInventory(
+      allocations,
+      deliveryId,
+      "IN_TRANSIT"
+    );
+  }
+
+  /**
+   * Confirm that all allocated clothing was delivered.
+   *
+   * IN_TRANSIT -> DELIVERED
+   */
+  async confirmDelivered(
+    allocations: ReservedAllocation[],
+    deliveryId: string
+  ): Promise<void> {
+    await this.inventoryRepository.transitionInventory(
+      allocations,
+      deliveryId,
+      "DELIVERED"
+    );
+  }
+
+  /**
+   * Record partially delivered clothing.
+   *
+   * Received quantities -> DELIVERED
+   * Missing quantities -> DISCREPANCY
+   *
+   * Repository handles atomic stock movements,
+   * discrepancy persistence and idempotency.
+   */
+  async recordDiscrepancy(
+    allocations: ReservedAllocation[],
+    discrepancyItems: DeliveryDiscrepancyItem[],
+    deliveryId: string
+  ): Promise<void> {
+    await this.inventoryRepository.recordDeliveryDiscrepancy(
+      allocations,
+      discrepancyItems,
+      deliveryId
+    );
   }
 }

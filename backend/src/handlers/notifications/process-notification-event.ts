@@ -1,4 +1,5 @@
 import type { EventBridgeEvent } from 'aws-lambda';
+import { CognitoDirectoryAdapter } from '../../shared/cognito-directory';
 import { DeliveriesRepository } from '../../modules/deliveries/deliveries.repository';
 import { NgoRequestsRepository } from '../../modules/ngo-requests/ngo-requests.repository';
 import { NotificationEventsService } from '../../modules/notifications/notification-events.service';
@@ -8,7 +9,8 @@ import type { ProcessEventResult } from '../../modules/notifications/notificatio
 const notificationEventsService = new NotificationEventsService(
   new NotificationsRepository(),
   new NgoRequestsRepository(),
-  new DeliveriesRepository()
+  new DeliveriesRepository(),
+  new CognitoDirectoryAdapter()
 );
 
 /**

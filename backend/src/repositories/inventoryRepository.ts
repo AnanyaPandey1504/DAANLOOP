@@ -5,6 +5,10 @@ import type {
   StockAllocation,
 } from "../types/inventory.types";
 
+import type { ReservedAllocation } from "../modules/ngo-requests/ngo-requests.types";
+
+import type { DeliveryDiscrepancyItem } from "../modules/deliveries/deliveries.types";
+
 /**
  * Inventory record stored in DynamoDB.
  */
@@ -32,6 +36,14 @@ export interface StockReservationRecord {
   allocationFingerprint: string;
   createdAt: string;
 }
+
+/**
+ * Supported inventory lifecycle transitions.
+ */
+export type DeliveryTransitionType =
+  | "PICKED_UP"
+  | "IN_TRANSIT"
+  | "DELIVERED";
 
 /**
  * Inventory data access contract.
@@ -101,4 +113,34 @@ export interface InventoryRepository {
     requestId: string,
     allocationFingerprint: string
   ): Promise<StockReservationRecord>;
+
+  /**
+   * Atomically move inventory through a delivery lifecycle.
+   *
+   * Transitions:
+   * PICKED_UP: RESERVED -> PICKED_UP
+   * IN_TRANSIT: PICKED_UP -> IN_TRANSIT
+   * DELIVERED: IN_TRANSIT -> DELIVERED
+   *
+   * The deliveryId and transition type form the idempotency key.
+   */
+  transitionInventory(
+    allocations: ReservedAllocation[],
+    deliveryId: string,
+    transitionType: DeliveryTransitionType
+  ): Promise<void>;
+
+  /**
+   * Atomically record a delivery discrepancy.
+   *
+   * Received quantities move to DELIVERED.
+   * Missing quantities move to DISCREPANCY.
+   * Discrepancy details and the idempotency record must
+   * be persisted in the same DynamoDB transaction.
+   */
+  recordDeliveryDiscrepancy(
+    allocations: ReservedAllocation[],
+    discrepancyItems: DeliveryDiscrepancyItem[],
+    deliveryId: string
+  ): Promise<void>;
 }
