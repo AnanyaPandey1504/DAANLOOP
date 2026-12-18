@@ -1,71 +1,47 @@
-import { createBrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, Link } from 'react-router-dom';
 import { LandingPage } from '@/features/landing/LandingPage';
-import { PortalPlaceholder } from '@/components/shared/PortalPlaceholder';
+import { QuickTrackCard } from '@/features/landing/QuickTrackCard';
+import { PortalShell } from '@/components/shared/PortalShell';
+import { DonatePage } from '@/features/donor/DonatePage';
+import { LoginPage } from '@/features/auth/LoginPage';
+import { NgoLayout } from '@/features/ngo/components/NgoLayout';
+import { CreateNgoRequestPage } from '@/features/ngo/pages/CreateNgoRequestPage';
+import { NgoDashboardPage } from '@/features/ngo/pages/NgoDashboardPage';
+import { NgoRequestDetailPage } from '@/features/ngo/pages/NgoRequestDetailPage';
+import { NgoRequestsListPage } from '@/features/ngo/pages/NgoRequestsListPage';
+import { AdminPage } from '@/features/operations/AdminPage';
+import { NotificationsPage } from '@/features/operations/NotificationsPage';
+import { VolunteerPage } from '@/features/operations/VolunteerPage';
+import { NgoDeliveriesPage, NgoInventoryPage } from '@/features/operations/NgoOperations';
 import { RoleGuard } from './guards';
 
 export const router = createBrowserRouter([
-  {
-    path: '/',
-    element: <LandingPage />,
-  },
-  {
-    path: '/donate/:qrReference',
-    element: (
-      <PortalPlaceholder
-        title="Anonymous Donation Flow"
-        description="Next up: clothing category & quantity picker, mandatory camera capture to private S3, and one-time tracking token generation."
-      />
-    ),
-  },
-  {
-    path: '/login',
-    element: (
-      <PortalPlaceholder
-        title="Staff & NGO Sign In"
-        description="Amazon Cognito authentication for Volunteers, Partner NGOs, and Campus Administrators."
-      />
-    ),
-  },
+  { path: '/', element: <LandingPage /> },
+  { path: '/donate/:qrReference', element: <DonatePage /> },
+  { path: '/track', element: <PortalShell section="Tracking"><div className="mx-auto max-w-4xl"><QuickTrackCard standalone /></div></PortalShell> },
+  { path: '/login', element: <LoginPage /> },
   {
     path: '/unauthorized',
-    element: (
-      <PortalPlaceholder
-        title="Access Restricted"
-        description="Your account role does not have permission to view this portal."
-      />
-    ),
+    element: <PortalShell section="Access"><div className="portal-panel mx-auto max-w-xl space-y-3"><h1 className="portal-title">Access restricted</h1><p>Your current role can’t open this portal.</p><Link className="font-semibold text-verified underline" to="/login">Choose a different sign-in</Link></div></PortalShell>,
   },
+  { path: '/volunteer/notifications', element: <RoleGuard allowed={['VOLUNTEER']}><PortalShell section="Volunteer portal" signedIn nav={[{ to: '/volunteer', label: 'Collection desk' }]}><NotificationsPage /></PortalShell></RoleGuard> },
+  { path: '/volunteer', element: <RoleGuard allowed={['VOLUNTEER', 'ADMIN']}><VolunteerPage /></RoleGuard> },
   {
-    path: '/volunteer/*',
-    element: (
-      <RoleGuard allowed={['VOLUNTEER', 'ADMIN']}>
-        <PortalPlaceholder
-          title="Volunteer Portal"
-          description="Pending drop queue, batch collection, physical verification, and NGO delivery tasks."
-        />
-      </RoleGuard>
-    ),
+    path: '/ngo',
+    element: <RoleGuard allowed={['NGO']}><NgoLayout /></RoleGuard>,
+    children: [
+      { index: true, element: <NgoDashboardPage /> },
+      { path: 'requests', element: <NgoRequestsListPage /> },
+      { path: 'requests/new', element: <CreateNgoRequestPage /> },
+      { path: 'requests/:id', element: <NgoRequestDetailPage /> },
+      { path: 'inventory', element: <NgoInventoryPage /> },
+      { path: 'deliveries', element: <NgoDeliveriesPage /> },
+      { path: 'notifications', element: <NotificationsPage /> },
+    ],
   },
+  { path: '/admin', element: <RoleGuard allowed={['ADMIN']}><AdminPage /></RoleGuard> },
   {
-    path: '/ngo/*',
-    element: (
-      <RoleGuard allowed={['NGO', 'ADMIN']}>
-        <PortalPlaceholder
-          title="NGO Portal"
-          description="Verified available stock, clothing requests, and delivery receipt confirmation."
-        />
-      </RoleGuard>
-    ),
-  },
-  {
-    path: '/admin/*',
-    element: (
-      <RoleGuard allowed={['ADMIN']}>
-        <PortalPlaceholder
-          title="Admin Portal"
-          description="Campus KPIs, NGO request approvals, location QR management, and audit timeline."
-        />
-      </RoleGuard>
-    ),
+    path: '*',
+    element: <PortalShell section="Blanket Run"><div className="portal-panel mx-auto max-w-xl space-y-3"><h1 className="portal-title">Page not found</h1><Link className="font-semibold text-verified underline" to="/">Back to home</Link></div></PortalShell>,
   },
 ]);

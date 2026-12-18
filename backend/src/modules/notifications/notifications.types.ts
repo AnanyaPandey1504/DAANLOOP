@@ -1,3 +1,4 @@
+
 import type { AuditLogEntry } from '../../shared/audit';
 
 export type NotificationRecipientRole = 'ADMIN' | 'VOLUNTEER' | 'NGO';
@@ -19,11 +20,15 @@ export const NOTIFICATION_EVENT_TYPES = [
 
 export type NotificationEventType = (typeof NOTIFICATION_EVENT_TYPES)[number];
 
-export type RelatedEntityType = 'NGO_REQUEST' | 'DELIVERY' | 'DONATION' | 'COLLECTION_BATCH';
+export type RelatedEntityType =
+  | 'NGO_REQUEST'
+  | 'DELIVERY'
+  | 'DONATION'
+  | 'COLLECTION_BATCH';
 
 export interface NotificationRecord {
   recipientUserId: string;
-  sk: string; // `${createdAt}#${notificationId}`
+  sk: string;
   notificationId: string;
   recipientRole: NotificationRecipientRole;
   eventType: NotificationEventType;
@@ -53,10 +58,6 @@ export interface DomainNotificationEventDetail {
   metadata?: Record<string, unknown>;
 }
 
-/**
- * Integration interface for resolving Admin user IDs from Cognito/user directory
- * when Admin-targeted events (e.g. NGO_REQUEST_SUBMITTED) are processed.
- */
 export interface AdminRecipientResolver {
   getAdminUserIds(): Promise<string[]>;
   getVolunteerUserIds?(): Promise<string[]>;

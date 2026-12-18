@@ -342,41 +342,60 @@ export class DynamoDBInventoryRepository
     category?: string;
     status?: InventoryStatus;
   }): Promise<InventoryRecord[]> {
-    let records: InventoryRecord[];
+    const records: InventoryRecord[] = [];
+    let exclusiveStartKey: Record<string, unknown> | undefined;
 
     if (filters?.locationId) {
-      const result = await dynamoDBDocumentClient.send(
-        new QueryCommand({
-          TableName: TABLE_NAME,
-          KeyConditionExpression: "PK = :pk",
-          ExpressionAttributeValues: {
-            ":pk": filters.locationId,
-          },
-        })
-      );
+      do {
+        const result = await dynamoDBDocumentClient.send(
+          new QueryCommand({
+            TableName: TABLE_NAME,
+            KeyConditionExpression: "PK = :pk",
+            ExpressionAttributeValues: {
+              ":pk": filters.locationId,
+            },
+            ...(exclusiveStartKey ? { ExclusiveStartKey: exclusiveStartKey } : {}),
+          })
+        );
 
-      records = (result.Items ?? []) as InventoryRecord[];
+        records.push(...((result.Items ?? []) as InventoryRecord[]));
+        exclusiveStartKey = result.LastEvaluatedKey as
+          | Record<string, unknown>
+          | undefined;
+      } while (exclusiveStartKey);
     } else if (filters?.status) {
-      const result = await dynamoDBDocumentClient.send(
-        new QueryCommand({
-          TableName: TABLE_NAME,
-          IndexName: "GSI1",
-          KeyConditionExpression: "GSI1PK = :status",
-          ExpressionAttributeValues: {
-            ":status": filters.status,
-          },
-        })
-      );
+      do {
+        const result = await dynamoDBDocumentClient.send(
+          new QueryCommand({
+            TableName: TABLE_NAME,
+            IndexName: "GSI1",
+            KeyConditionExpression: "GSI1PK = :status",
+            ExpressionAttributeValues: {
+              ":status": filters.status,
+            },
+            ...(exclusiveStartKey ? { ExclusiveStartKey: exclusiveStartKey } : {}),
+          })
+        );
 
-      records = (result.Items ?? []) as InventoryRecord[];
+        records.push(...((result.Items ?? []) as InventoryRecord[]));
+        exclusiveStartKey = result.LastEvaluatedKey as
+          | Record<string, unknown>
+          | undefined;
+      } while (exclusiveStartKey);
     } else {
-      const result = await dynamoDBDocumentClient.send(
-        new ScanCommand({
-          TableName: TABLE_NAME,
-        })
-      );
+      do {
+        const result = await dynamoDBDocumentClient.send(
+          new ScanCommand({
+            TableName: TABLE_NAME,
+            ...(exclusiveStartKey ? { ExclusiveStartKey: exclusiveStartKey } : {}),
+          })
+        );
 
-      records = (result.Items ?? []) as InventoryRecord[];
+        records.push(...((result.Items ?? []) as InventoryRecord[]));
+        exclusiveStartKey = result.LastEvaluatedKey as
+          | Record<string, unknown>
+          | undefined;
+      } while (exclusiveStartKey);
     }
 
     return records.filter((record) => {

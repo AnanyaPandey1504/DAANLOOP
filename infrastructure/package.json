@@ -9,6 +9,6 @@
   "devDependencies": {
     "aws-cdk": "^2.1151.0",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2"
+    "typescript": "^5.9.3"
   }
 }

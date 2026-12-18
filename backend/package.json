@@ -1,12 +1,22 @@
+
 {
   "name": "@daanloop/backend",
   "version": "0.1.0",
   "private": true,
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
+  },
   "dependencies": {
+    "@aws-sdk/client-cognito-identity-provider": "^3.1193.0",
     "@aws-sdk/client-dynamodb": "^3.1192.0",
     "@aws-sdk/client-eventbridge": "^3.1192.0",
     "@aws-sdk/client-s3": "^3.1193.0",
     "@aws-sdk/client-secrets-manager": "^3.1193.0",
+    "@aws-sdk/client-sqs": "^3.1192.0",
     "@aws-sdk/lib-dynamodb": "^3.1192.0",
     "@aws-sdk/s3-request-presigner": "^3.1193.0",
     "sharp": "^0.35.6",
@@ -15,6 +25,7 @@
   "devDependencies": {
     "@types/aws-lambda": "^8.10.165",
     "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2",
