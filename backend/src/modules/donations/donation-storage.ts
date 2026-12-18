@@ -4,7 +4,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { getEnv, requireEnv } from '../../shared/env';
 import { InternalError, NotFoundError, ValidationError } from '../../shared/errors';
-import { MAX_PHOTO_BYTES, sanitizeDonationPhoto, type PhotoContentType } from './photo';
+import { MAX_PHOTO_BYTES, type PhotoContentType } from './donation.schema';
 
 export const draftDigest = (secret: string) => createHash('sha256').update(secret).digest('hex');
 export const randomSecret = () => randomBytes(32).toString('base64url');
@@ -57,6 +57,8 @@ export class DonationPhotos {
     }
     const bytes = Buffer.from(await uploaded.Body.transformToByteArray());
     if (bytes.length !== expectedLength) throw new ValidationError('The uploaded photo size changed.');
+    // Lazily load sharp only on the submit path so read/presign Lambdas stay native-binary-free.
+    const { sanitizeDonationPhoto } = await import('./photo');
     const clean = await sanitizeDonationPhoto(bytes, expectedType);
     await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: finalKey, Body: clean, ContentType: 'image/jpeg', ContentLength: clean.length }));
   }

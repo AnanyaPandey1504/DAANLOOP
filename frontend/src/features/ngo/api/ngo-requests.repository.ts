@@ -5,7 +5,7 @@ import type {
 } from '../types/ngo-request.types';
 
 export interface NgoRequestsRepository {
-  createRequest(payload: CreateNgoRequestPayload): Promise<NgoRequestRecord>;
+  createRequest(payload: CreateNgoRequestPayload, idempotencyKey?: string): Promise<NgoRequestRecord>;
   listRequests(params?: {
     limit?: number;
     nextToken?: string;

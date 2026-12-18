@@ -10,31 +10,63 @@ export interface AuthContext {
   email?: string;
 }
 
+function parseCognitoGroups(rawGroups: unknown): string[] {
+  if (Array.isArray(rawGroups)) {
+    return rawGroups.filter((group): group is string => typeof group === 'string');
+  }
+  if (typeof rawGroups !== 'string') {
+    return [];
+  }
+  const trimmed = rawGroups.trim();
+  if (!trimmed) return [];
+
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((group): group is string => typeof group === 'string');
+    }
+  } catch {
+    // Fall through to bracket/comma-delimited parsing below.
+  }
+
+  // HTTP API v2 formats multi-value JWT array claims as "[ADMIN VOLUNTEER]".
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    return trimmed
+      .slice(1, -1)
+      .split(/[\s,]+/)
+      .map((group) => group.replace(/^['"]|['"]$/g, '').trim())
+      .filter(Boolean);
+  }
+
+  return trimmed
+    .split(',')
+    .map((group) => group.trim())
+    .filter(Boolean);
+}
+
 /**
- * Extracts and validates Cognito user claims from trusted API Gateway authorizer context.
+ * Extracts and validates Cognito user claims from trusted API Gateway authorizer context
+ * (supports both REST API v1 and HTTP API v2 JWT authorizer shapes).
  */
 export function getAuthContext(event: APIGatewayProxyEvent): AuthContext {
-  const claims = event.requestContext?.authorizer?.claims as
-    | Record<string, unknown>
+  const authorizer = event.requestContext?.authorizer as
+    | { claims?: Record<string, unknown>; jwt?: { claims?: Record<string, unknown> } }
     | undefined;
+  const claims = authorizer?.claims ?? authorizer?.jwt?.claims;
 
   if (!claims || typeof claims.sub !== 'string' || claims.sub.length === 0) {
     throw new UnauthorizedError('Missing or invalid Cognito authorizer claims');
   }
 
-  const rawGroups = claims['cognito:groups'];
-  let groupList: string[] = [];
-  if (Array.isArray(rawGroups)) groupList = rawGroups.filter((group): group is string => typeof group === 'string');
-  else if (typeof rawGroups === 'string') {
-    try {
-      const parsed: unknown = JSON.parse(rawGroups);
-      if (Array.isArray(parsed)) groupList = parsed.filter((group): group is string => typeof group === 'string');
-      else groupList = rawGroups.split(',').map((group) => group.trim()).filter(Boolean);
-    } catch {
-      groupList = rawGroups.split(',').map((group) => group.trim()).filter(Boolean);
-    }
+  if (
+    typeof claims.token_use === 'string' &&
+    claims.token_use !== 'id' &&
+    claims.token_use !== 'access'
+  ) {
+    throw new UnauthorizedError('Unsupported Cognito token type');
   }
 
+  const groupList = parseCognitoGroups(claims['cognito:groups']);
   const roles = groupList.filter((g): g is UserRole =>
     (USER_ROLES as readonly string[]).includes(g)
   );

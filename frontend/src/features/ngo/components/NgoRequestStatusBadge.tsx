@@ -29,6 +29,9 @@ const STATUS_BADGE_MAP: Record<
 };
 
 export function NgoRequestStatusBadge({ status }: { status: NgoRequestStatus }) {
-  const style = STATUS_BADGE_MAP[status];
+  const style = STATUS_BADGE_MAP[status] ?? {
+    label: String(status).replaceAll('_', ' '),
+    className: 'bg-frost-soft text-pine-body border-frost',
+  };
   return <Badge className={style.className}>{style.label}</Badge>;
 }

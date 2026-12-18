@@ -30,7 +30,7 @@ export function AdminPage() {
         </nav>
         {tab === 'Requests' && <section className="space-y-3" aria-label="Stock requests">
           {data.requests.length === 0 && <p className="portal-panel text-frost-muted">No stock requests yet.</p>}
-          {[...data.requests].reverse().map((request) => <RequestReview key={request.requestId} request={request} assigned={data.deliveries.some((delivery) => delivery.requestId === request.requestId)} volunteers={data.volunteers} />)}
+          {[...data.requests].reverse().map((request) => <RequestReview key={request.requestId} request={request} assigned={data.deliveries.some((delivery) => delivery.requestId === request.requestId)} volunteers={data.volunteers} ngos={data.ngos} inventory={data.inventory} />)}
         </section>}
         {tab === 'Donations' && <section className="portal-panel space-y-3">
           <h2 className="font-display text-xl font-semibold">Submitted donations</h2>
@@ -112,7 +112,7 @@ function DirectoryList({ title, group, items }: {
       <p className="font-semibold">{name} · {active ? 'Active' : 'Paused'}</p>
       <p className="break-all text-xs text-frost-muted">{email}</p>
       <Button variant="ghost" size="sm" disabled={action.isPending} onClick={() => action.mutate({
-        path: '/admin/' + group + '/' + id, method: 'PATCH', body: { active: !active },
+        path: '/admin/' + group + '/' + encodeURIComponent(id), method: 'PATCH', body: { active: !active },
       })}>{active ? 'Pause account' : 'Resume account'}</Button>
     </li>)}</ul>
     {!adding && <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>Add {group === 'ngos' ? 'NGO' : 'volunteer'}</Button>}
@@ -123,7 +123,7 @@ function DirectoryList({ title, group, items }: {
     }}>
       <label className="block text-sm font-semibold">Name<input className="portal-field mt-1" name="name" required minLength={2} maxLength={100} /></label>
       <label className="block text-sm font-semibold">Email<input className="portal-field mt-1" name="email" required type="email" autoComplete="off" /></label>
-      <label className="block text-sm font-semibold">Initial password<input className="portal-field mt-1" name="password" type="password" required minLength={10} maxLength={128} autoComplete="new-password" /></label>
+      <label className="block text-sm font-semibold">Initial password<input className="portal-field mt-1" name="password" type="password" required minLength={10} maxLength={128} autoComplete="new-password" /><span className="mt-1 block text-xs font-normal text-frost-muted">At least 10 characters; include uppercase, lowercase, number, and symbol for Cognito.</span></label>
       <div className="flex flex-wrap gap-2"><Button type="submit" size="sm" variant="pine" disabled={action.isPending}>Create account</Button><Button size="sm" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button></div>
     </form>}
     <ActionError error={action.error} />
@@ -149,27 +149,35 @@ function CollectionManagement({ batch, volunteers }: { batch: Batch; volunteers:
   </article>;
 }
 
-function RequestReview({ request, assigned, volunteers }: { request: NgoRequestRecord; assigned: boolean; volunteers: StaffAccount[] }) {
+function RequestReview({ request, assigned, volunteers, ngos, inventory }: { request: NgoRequestRecord; assigned: boolean; volunteers: StaffAccount[]; ngos: StaffAccount[]; inventory: StockRow[] }) {
   const action = useStaffAction();
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [reason, setReason] = useState('');
   const [rejecting, setRejecting] = useState(false);
-  const [volunteerId, setVolunteerId] = useState(volunteers.find((actor) => actor.active)?.id ?? '');
-  const path = '/admin/requests/' + request.requestId;
+  const activeVolunteers = volunteers.filter((row) => row.active);
+  const [selectedVolunteerId, setSelectedVolunteerId] = useState('');
+  const volunteerId = activeVolunteers.some((row) => row.id === selectedVolunteerId) ? selectedVolunteerId : (activeVolunteers[0]?.id ?? '');
+  const ngoAccount = ngos.find((row) => row.id === request.ngoId);
+  const availableByCategory = new Map(inventory.map((row) => [row.category, row.available]));
+  const path = '/admin/requests/' + encodeURIComponent(request.requestId);
   return <article className="portal-panel space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="break-all font-mono text-sm font-semibold">{request.requestId}</h2><NgoRequestStatusBadge status={request.status} />
     </div>
-    <p className="text-sm text-frost-muted">{request.urgent ? 'Urgent' : 'Standard'} · {new Date(request.requestedAt).toLocaleString()}</p>
+    <p className="text-sm text-frost-muted">{ngoAccount ? ngoAccount.name + ' (' + ngoAccount.email + ')' : request.ngoId} · {request.urgent ? 'Urgent' : 'Standard'} · {new Date(request.requestedAt).toLocaleString()}</p>
     {request.notes && <p className="whitespace-pre-wrap break-words">{request.notes}</p>}
     {request.status === 'PENDING' ? <form className="space-y-3" onSubmit={(event) => {
       event.preventDefault();
       action.mutate({ path: path + '/approve', body: { quantities: request.requestedItems.map((row) => Number(quantities[row.category] ?? row.quantity)) }, once: true });
     }}>
-      <div className="grid gap-3 sm:grid-cols-3">{request.requestedItems.map((row) => <label key={row.category} className="text-sm font-semibold">
-        <span className="capitalize">{label(row.category)}</span> approved (of {row.quantity})
-        <input className="portal-field mt-1" type="number" required min="0" max={row.quantity} value={quantities[row.category] ?? row.quantity} onChange={(event) => setQuantities({ ...quantities, [row.category]: event.target.value })} />
-      </label>)}</div>
+      <div className="grid gap-3 sm:grid-cols-3">{request.requestedItems.map((row) => {
+        const canonical = row.category === 'WINTER_JACKETS' ? 'jackets' : row.category.toLowerCase();
+        const availableCount = availableByCategory.get(canonical);
+        return <label key={row.category} className="text-sm font-semibold">
+          <span className="capitalize">{label(row.category)}</span> approved (of {row.quantity}{availableCount !== undefined ? ` · ${availableCount} avail.` : ''})
+          <input className="portal-field mt-1" type="number" required min="0" max={row.quantity} value={quantities[row.category] ?? row.quantity} onChange={(event) => setQuantities({ ...quantities, [row.category]: event.target.value })} />
+        </label>;
+      })}</div>
       <div className="flex flex-wrap gap-2"><Button type="submit" variant="pine" disabled={action.isPending}>Approve quantities</Button><Button variant="secondary" disabled={action.isPending} onClick={() => setRejecting(!rejecting)}>Reject request</Button></div>
       {rejecting && <div className="rounded-lg border border-berry/20 bg-berry-soft/50 p-3 space-y-2">
         <label className="block text-sm font-semibold">Reason for rejection<textarea className="portal-field mt-1" value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} /></label>
@@ -179,8 +187,8 @@ function RequestReview({ request, assigned, volunteers }: { request: NgoRequestR
     {request.rejectionReason && <p className="text-sm text-berry">{request.rejectionReason}</p>}
     {(request.status === 'APPROVED' || request.status === 'PARTIALLY_APPROVED') && (assigned ?
       <p className="text-sm font-semibold text-verified">Delivery created · see Deliveries</p> :
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); action.mutate({ path: '/admin/deliveries', body: { requestId: request.requestId, volunteerId } }); }}>
-        <label className="text-sm font-semibold">Delivery volunteer<select className="portal-field mt-1" required value={volunteerId} onChange={(event) => setVolunteerId(event.target.value)}><option value="">Select volunteer</option>{volunteers.filter((row) => row.active).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); action.mutate({ path: '/admin/deliveries', body: { requestId: request.requestId, volunteerId }, once: true }); }}>
+        <label className="text-sm font-semibold">Delivery volunteer<select className="portal-field mt-1" required value={volunteerId} onChange={(event) => setSelectedVolunteerId(event.target.value)}><option value="">Select volunteer</option>{activeVolunteers.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
         <Button variant="pine" type="submit" disabled={!volunteerId || action.isPending}>Assign delivery</Button>
       </form>)}
     <ActionError error={action.error} />
@@ -203,15 +211,31 @@ function DeliveryAssignment({ deliveryId, volunteers }: { deliveryId: string; vo
 
 function StockAdjustment({ rows, locations }: { rows: StockRow[]; locations: Dashboard['locations'] }) {
   const action = useStaffAction();
+  const [clientError, setClientError] = useState('');
   return <form className="grid gap-3 border-t border-frost pt-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => {
     event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    action.mutate({ method: 'PATCH', path: '/admin/inventory/' + fields.get('category'), body: { delta: Number(fields.get('delta')), reason: fields.get('reason'), locationId: fields.get('locationId') } });
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const delta = Number(fields.get('delta'));
+    const reason = String(fields.get('reason') ?? '').trim();
+    if (!Number.isInteger(delta) || delta === 0) {
+      setClientError('Enter a non-zero whole number.');
+      return;
+    }
+    if (!reason) {
+      setClientError('Enter a reason for this adjustment.');
+      return;
+    }
+    setClientError('');
+    action.mutate(
+      { method: 'PATCH', path: '/admin/inventory/' + encodeURIComponent(String(fields.get('category'))), body: { delta, reason, locationId: fields.get('locationId') }, once: true },
+      { onSuccess: () => form.reset() },
+    );
   }}>
     <label className="text-sm font-semibold">Stock location<select className="portal-field mt-1" name="locationId">{locations.map((row) => <option value={row.locationId} key={row.locationId}>{row.locationName}</option>)}</select></label>
     <label className="text-sm font-semibold">Category<select className="portal-field mt-1" name="category">{rows.map(({ category }) => <option key={category} value={category}>{label(category)}</option>)}</select></label>
     <label className="text-sm font-semibold">Quantity change<input className="portal-field mt-1" name="delta" type="number" required min="-5000" max="5000" /></label>
     <label className="text-sm font-semibold">Reason<input className="portal-field mt-1" name="reason" required maxLength={200} /></label>
-    <div className="sm:col-span-2 lg:col-span-4 space-y-2"><Button type="submit" variant="pine" disabled={action.isPending}>Save adjustment</Button><ActionError error={action.error} />{action.isSuccess && <p role="status" className="text-sm text-verified">Adjustment saved.</p>}</div>
+    <div className="sm:col-span-2 lg:col-span-4 space-y-2"><Button type="submit" variant="pine" disabled={action.isPending}>Save adjustment</Button>{clientError && <p className="portal-error" role="alert">{clientError}</p>}<ActionError error={action.error} />{action.isSuccess && <p role="status" className="text-sm text-verified">Adjustment saved.</p>}</div>
   </form>;
 }

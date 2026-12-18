@@ -10,9 +10,13 @@ export function parseJsonBody<T>(event: APIGatewayProxyEvent, schema: ZodType<T>
     throw new ValidationError('Request body is required');
   }
 
+  const rawBody = event.isBase64Encoded
+    ? Buffer.from(event.body, 'base64').toString('utf8')
+    : event.body;
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(event.body);
+    parsed = JSON.parse(rawBody);
   } catch {
     throw new ValidationError('Invalid JSON in request body');
   }

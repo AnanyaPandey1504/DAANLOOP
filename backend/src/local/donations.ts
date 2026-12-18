@@ -27,6 +27,7 @@ export interface Donation {
   declaredItems: Item[];
   status: Status;
   submittedAt?: string;
+  verifiedItems?: { category: string; usableQuantity: number; rejectedQuantity: number; reason?: string }[];
   verifiedAt?: string;
   verificationNote?: string;
   batchId?: string;
@@ -40,7 +41,7 @@ interface Draft {
 
 }
 
-export function createDonations(database: LocalDatabase, audits: Map<string, AuditLogEntry>) {
+export function createDonations(database: LocalDatabase, audits: Map<string, AuditLogEntry>, includePublicQrReference = false) {
   const locationTable = database.table<(typeof locationSeeds)[number]>('Locations', locationSeeds.map((row) => [row.locationId, { ...row }]));
   const locations = [...locationTable.values()];
   const records = database.table<Donation>('Donations');
@@ -48,9 +49,14 @@ export function createDonations(database: LocalDatabase, audits: Map<string, Aud
   const photos = database.blobs('DonationPhotos');
   const draftPhotos = database.blobs('DraftPhotos');
   const tokens = database.table<Buffer>('TrackingTokens');
-  const submissions = database.table<string>('DonationSubmissions');
+  const submissions = database.table<{ key: string; secretHash: string } | string>('DonationSubmissions');
   const pepper = database.pepper;
   const digestSecret = (value: string) => createHmac('sha256', pepper).update('draft:' + value).digest('hex');
+  const equalDigest = (provided: string, expected: string) => {
+    const a = Buffer.from(digestSecret(provided), 'hex');
+    const b = Buffer.from(expected, 'hex');
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
   const audit = (id: string, action: string) => {
     const entry = buildAuditLogItem({ entityType: 'DONATION', entityId: id, action, actorRole: 'ANONYMOUS_DONOR', actorId: 'anonymous' });
     audits.set(entry.auditId, entry);
@@ -58,8 +64,8 @@ export function createDonations(database: LocalDatabase, audits: Map<string, Aud
   const hash = (id: string, token: string) => createHmac('sha256', pepper).update(id + ':' + token).digest();
 
   function trackFields(record: Donation) {
-    const { donationId, locationName, declaredItems, status, submittedAt, verifiedAt, verificationNote } = record;
-    return { donationId, locationName, declaredItems, status, submittedAt, verifiedAt, verificationNote };
+    const { donationId, locationId, locationName, declaredItems, verifiedItems, status, submittedAt, verifiedAt, verificationNote } = record;
+    return { donationId, locationId, locationName, declaredItems, ...(verifiedItems ? { verifiedItems } : {}), status, submittedAt, verifiedAt, verificationNote };
   }
 
   function resolveLocation(qrReference: string) {
@@ -77,7 +83,13 @@ export function createDonations(database: LocalDatabase, audits: Map<string, Aud
       }
     }
     if (parts[0] === 'locations' && method === 'GET') {
-      if (parts.length === 1) return locations.filter((location) => location.active).map(({ locationId, locationName, active, qrReference }) => ({ locationId, locationName, active, qrReference }));
+      if (parts.length === 1) {
+        return locations
+          .filter((location) => location.active)
+          .map(({ locationId, locationName, active, qrReference }) => (
+            includePublicQrReference ? { locationId, locationName, active, qrReference } : { locationId, locationName, active }
+          ));
+      }
       if (parts.length === 3 && parts[1] === 'resolve') {
         const { locationId, locationName } = resolveLocation(parts[2]);
         return { locationId, locationName };
@@ -108,13 +120,21 @@ export function createDonations(database: LocalDatabase, audits: Map<string, Aud
     const [, id, action] = parts;
     const record = records.get(id);
     const draft = drafts.get(id);
-    if (method === 'POST' && action === 'submit' && submissions.get(id) === req.headers['idempotency-key'] && submissions.has(id)) {
-      return fail(409, 'This donation was already submitted. Use the tracking token from your receipt.');
+    if (method === 'POST' && action === 'submit' && submissions.has(id)) {
+      const submission = submissions.get(id);
+      const draftHeader = typeof req.headers['x-donation-draft'] === 'string' ? req.headers['x-donation-draft'] : '';
+      const validSecret = typeof submission === 'object' && submission !== null
+        ? equalDigest(draftHeader, submission.secretHash)
+        : submission === req.headers['idempotency-key'];
+      if (validSecret) {
+        return fail(409, 'This donation was already submitted. Use the tracking token from your receipt.');
+      }
+      return fail(404, 'This draft is unavailable or has expired.');
     }
     if (!record || !draft) return fail(404, 'This draft is unavailable or has expired.');
     if (method === 'PUT' && action === 'local-upload') {
       const grant = draft.grant;
-      if (!grant || grant.expiresAt <= Date.now() || digestSecret(ctx.url.searchParams.get('signature') ?? '') !== grant.signature) {
+      if (!grant || grant.expiresAt <= Date.now() || !equalDigest(ctx.url.searchParams.get('signature') ?? '', grant.signature)) {
         return fail(403, 'This upload link is invalid or expired.');
       }
       if (req.headers['content-type'] !== grant.contentType) return fail(400, 'The photo type has changed.');
@@ -127,7 +147,7 @@ export function createDonations(database: LocalDatabase, audits: Map<string, Aud
       audit(id, 'DONATION_PHOTO_UPLOADED');
       return { uploaded: true };
     }
-    if (typeof req.headers['x-donation-draft'] !== 'string' || digestSecret(req.headers['x-donation-draft']) !== draft.secret) return fail(404, 'This draft is unavailable or has expired.');
+    if (typeof req.headers['x-donation-draft'] !== 'string' || !equalDigest(req.headers['x-donation-draft'], draft.secret)) return fail(404, 'This draft is unavailable or has expired.');
     if (method === 'POST' && action === 'photo-upload') {
       const input = uploadInput.parse(await ctx.json());
       if (drafts.get(id) !== draft) return fail(409, 'This donation was already submitted.');
@@ -148,7 +168,7 @@ export function createDonations(database: LocalDatabase, audits: Map<string, Aud
       draftPhotos.delete(id);
       drafts.delete(id);
       tokens.set(id, hash(id, trackingToken));
-      submissions.set(id, key);
+      submissions.set(id, { key, secretHash: draft.secret });
       audit(id, 'DONATION_SUBMITTED');
       return { donationId: id, status: record.status, trackingToken, submittedAt };
     }

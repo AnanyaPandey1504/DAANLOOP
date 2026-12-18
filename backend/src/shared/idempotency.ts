@@ -5,8 +5,7 @@ import { ValidationError } from './errors';
 const uuidV4Schema = z.string().uuid('Idempotency-Key must be a valid UUID');
 
 /**
- * Matches the IdempotencyKeys table schema in docs/database.md.
- * Persistence/transaction logic is deferred until shared team coordination.
+ * Matches the IdempotencyKeys table schema in infrastructure/table-schemas.json.
  */
 export interface IdempotencyRecord {
   idempotencyKey: string;
@@ -14,21 +13,26 @@ export interface IdempotencyRecord {
   statusCode: number;
   responseBody: string;
   createdAt: string;
-  expiresAt: number;
+  ttl: number;
+}
+
+function findIdempotencyHeader(event: APIGatewayProxyEvent): string | undefined {
+  const headers = event.headers ?? {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === 'idempotency-key' && typeof value === 'string') {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 /**
- * Extracts and validates the required Idempotency-Key header (case-insensitive).
+ * Extracts and validates an optional Idempotency-Key header (case-insensitive).
  */
-export function requireIdempotencyKey(event: APIGatewayProxyEvent): string {
-  const headers = event.headers ?? {};
-  const rawKey =
-    headers['Idempotency-Key'] ??
-    headers['idempotency-key'] ??
-    headers['IDEMPOTENCY-KEY'];
-
-  if (!rawKey) {
-    throw new ValidationError('Idempotency-Key header is required');
+export function optionalIdempotencyKey(event: APIGatewayProxyEvent): string | undefined {
+  const rawKey = findIdempotencyHeader(event);
+  if (rawKey === undefined || rawKey.trim().length === 0) {
+    return undefined;
   }
 
   const result = uuidV4Schema.safeParse(rawKey.trim());
@@ -37,4 +41,15 @@ export function requireIdempotencyKey(event: APIGatewayProxyEvent): string {
   }
 
   return result.data;
+}
+
+/**
+ * Extracts and validates the required Idempotency-Key header (case-insensitive).
+ */
+export function requireIdempotencyKey(event: APIGatewayProxyEvent): string {
+  const key = optionalIdempotencyKey(event);
+  if (!key) {
+    throw new ValidationError('Idempotency-Key header is required');
+  }
+  return key;
 }

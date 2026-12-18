@@ -9,9 +9,10 @@ import type { NgoRequestsRepository } from './ngo-requests.repository';
 export const ngoRequestsRepository: NgoRequestsRepository = new ApiNgoRequestsRepository();
 
 export function createNgoRequest(
-  payload: CreateNgoRequestPayload
+  payload: CreateNgoRequestPayload,
+  idempotencyKey?: string
 ): Promise<NgoRequestRecord> {
-  return ngoRequestsRepository.createRequest(payload);
+  return ngoRequestsRepository.createRequest(payload, idempotencyKey);
 }
 
 export function listNgoRequests(params?: {

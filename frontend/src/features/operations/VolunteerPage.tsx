@@ -63,7 +63,7 @@ function Photo({ donationId }: { donationId: string }) {
     const token = authProvider.getAccessToken();
     setLoading(true);
     setError('');
-    void fetch(API_BASE_URL + '/volunteers/donations/' + donationId + '/photo', {
+    void fetch(API_BASE_URL + '/volunteers/donations/' + encodeURIComponent(donationId) + '/photo', {
       signal: controller.signal,
       headers: token && ((!token.startsWith('local-demo-') && !token.startsWith('local-session-')) || API_BASE_URL === '/v1') ? { Authorization: 'Bearer ' + token } : {},
     }).then(async (response) => {
@@ -96,9 +96,10 @@ function Photo({ donationId }: { donationId: string }) {
 
 function BatchCard({ batch }: { batch: Batch }) {
   const action = useStaffAction();
+  const isAdmin = authProvider.getUserRole() === 'ADMIN';
   const [usable, setUsable] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const path = '/collection-batches/' + batch.id;
+  const path = '/collection-batches/' + encodeURIComponent(batch.id);
   const location = DROP_LOCATIONS.find((location) => location.locationId === batch.locationId);
   return <article className="portal-panel space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -114,7 +115,11 @@ function BatchCard({ batch }: { batch: Batch }) {
         <Photo donationId={donation.donationId} />
       </li>)}</ul>
     </details>
-    {batch.status === 'CREATED' && <Button variant="pine" disabled={action.isPending} onClick={() => action.mutate({ path: path + (batch.assigned ? '/collect' : '/assign') })}>{batch.assigned ? 'Confirm collection' : 'Assign to me'}</Button>}
+    {batch.status === 'CREATED' && (batch.assigned || !isAdmin ? (
+      <Button variant="pine" disabled={action.isPending} onClick={() => action.mutate({ path: path + (batch.assigned ? '/collect' : '/assign') })}>{batch.assigned ? 'Confirm collection' : 'Assign to me'}</Button>
+    ) : (
+      <p className="text-sm text-frost-muted">Assign a volunteer from the Admin portal → Collections tab.</p>
+    ))}
     {batch.status === 'COLLECTED' && <form className="space-y-3" onSubmit={(event) => {
       event.preventDefault();
       const donations = batch.donations.map(({ donationId, declaredItems }) => ({
@@ -147,12 +152,21 @@ function BatchCard({ batch }: { batch: Batch }) {
 
 function DeliveryTask({ delivery }: { delivery: Delivery }) {
   const action = useStaffAction();
-  const next = delivery.status === 'ASSIGNED' ? 'pickup' : delivery.status === 'PICKED_UP' ? 'dispatch' : undefined;
+  const isVolunteer = authProvider.getUserRole() === 'VOLUNTEER';
+  const next = isVolunteer ? (delivery.status === 'ASSIGNED' ? 'pickup' : delivery.status === 'PICKED_UP' ? 'dispatch' : undefined) : undefined;
   return <article className="portal-panel space-y-3">
     <h3 className="font-display text-lg font-semibold capitalize">{label(delivery.status)}</h3>
     <p className="break-all font-mono text-sm">{delivery.requestId}</p>
     <p>{delivery.items.map((row) => row.quantity + ' ' + label(row.category)).join(', ')}</p>
-    {next && <Button variant="pine" disabled={action.isPending} onClick={() => action.mutate({ path: '/volunteers/deliveries/' + delivery.id + '/' + next })}>{next === 'pickup' ? 'Confirm pickup' : 'Dispatch delivery'}</Button>}
+    {delivery.reservedAllocations?.length > 0 && (
+      <p className="text-sm text-frost-muted">
+        Pickup locations: {delivery.reservedAllocations.map((row) => {
+          const loc = DROP_LOCATIONS.find((point) => point.locationId === row.locationId);
+          return (loc?.locationName ?? row.locationId) + ' (' + row.quantity + ' ' + label(row.category === 'WINTER_JACKETS' ? 'jackets' : row.category) + ')';
+        }).join(', ')}
+      </p>
+    )}
+    {next && <Button variant="pine" disabled={action.isPending} onClick={() => action.mutate({ path: '/volunteers/deliveries/' + encodeURIComponent(delivery.id) + '/' + next })}>{next === 'pickup' ? 'Confirm pickup' : 'Dispatch delivery'}</Button>}
     <ActionError error={action.error} />
   </article>;
 }

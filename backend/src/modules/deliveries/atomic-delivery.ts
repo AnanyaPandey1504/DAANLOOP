@@ -3,7 +3,7 @@ import { buildAuditLogItem } from '../../shared/audit';
 import { commitMutation, readOperation, type TransactionItem, type OperationKey } from '../../shared/transactions';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../shared/errors';
 import { requireEnv } from '../../shared/env';
-import { movement, stockWrites } from '../inventory/stock-mutations';
+import { canonicalCategory, movement, stockWrites } from '../inventory/stock-mutations';
 import { DeliveriesRepository } from './deliveries.repository';
 import { reportDiscrepancyBodySchema, type ReportDiscrepancyBody } from './deliveries.schema';
 import { validateDiscrepancy } from './discrepancy';
@@ -53,13 +53,16 @@ export async function transitionDelivery(
       if (quantities.length !== delivery.approvedItems.length || quantities.some((quantity, index) => quantity > delivery.approvedItems[index].quantity)) {
         throw new ValidationError('Received quantities must be within the dispatched quantities.');
       }
-      if (quantities.some((quantity, index) => quantity < delivery.approvedItems[index].quantity)) {
-        const remaining = new Map(delivery.approvedItems.map((row, index) => [row.category, quantities[index]]));
+      const hasShortfall = quantities.some((quantity, index) => quantity < delivery.approvedItems[index].quantity);
+      const discrepancyNote = receipt.discrepancy?.trim();
+      if (hasShortfall || discrepancyNote) {
+        const remaining = new Map(delivery.approvedItems.map((row, index) => [canonicalCategory(row.category), quantities[index]]));
         discrepancy = reportDiscrepancyBodySchema.parse({
-          reason: receipt.discrepancy,
+          reason: discrepancyNote,
           items: delivery.reservedAllocations.map((row) => {
-            const receivedQuantity = Math.min(row.quantity, remaining.get(row.category) ?? 0);
-            remaining.set(row.category, (remaining.get(row.category) ?? 0) - receivedQuantity);
+            const key = canonicalCategory(row.category);
+            const receivedQuantity = Math.min(row.quantity, remaining.get(key) ?? 0);
+            remaining.set(key, (remaining.get(key) ?? 0) - receivedQuantity);
             return { locationId: row.locationId, category: row.category, receivedQuantity, missingQuantity: row.quantity - receivedQuantity };
           }),
         });

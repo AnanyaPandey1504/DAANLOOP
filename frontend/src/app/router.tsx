@@ -28,7 +28,7 @@ export const router = createBrowserRouter([
     path: '/unauthorized',
     element: <PortalShell section="Access"><div className="portal-panel mx-auto max-w-xl space-y-3"><h1 className="portal-title">Access restricted</h1><p>Your current role can’t open this portal.</p><Link className="font-semibold text-verified underline" to="/login">Choose a different sign-in</Link></div></PortalShell>,
   },
-  { path: '/volunteer/notifications', element: <RoleGuard allowed={['VOLUNTEER']}><PortalShell section="Volunteer portal" signedIn nav={[{ to: '/volunteer', label: 'Collection desk' }]}><NotificationsPage /></PortalShell></RoleGuard> },
+  { path: '/volunteer/notifications', element: <RoleGuard allowed={['VOLUNTEER', 'ADMIN']}><PortalShell section="Volunteer portal" signedIn nav={[{ to: '/volunteer', label: 'Collection desk' }]}><NotificationsPage /></PortalShell></RoleGuard> },
   { path: '/volunteer', element: <RoleGuard allowed={['VOLUNTEER', 'ADMIN']}><VolunteerPage /></RoleGuard> },
   {
     path: '/ngo',

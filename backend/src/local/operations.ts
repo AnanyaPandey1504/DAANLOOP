@@ -20,7 +20,7 @@ import { approveNgoRequestBodySchema, rejectNgoRequestBodySchema } from '../modu
 import { DeliveriesService } from '../modules/deliveries/deliveries.service';
 import { deliveryView } from '../modules/deliveries/delivery-view';
 import type { DeliveryRecord, DeliveryMutationResult } from '../modules/deliveries/deliveries.types';
-import { reportDiscrepancyBodySchema } from '../modules/deliveries/deliveries.schema';
+import { listDeliveriesQuerySchema, reportDiscrepancyBodySchema } from '../modules/deliveries/deliveries.schema';
 import { NotificationsService } from '../modules/notifications/notifications.service';
 import { NotificationEventsService } from '../modules/notifications/notification-events.service';
 import { NOTIFICATION_EVENT_TYPES, type NotificationRecord } from '../modules/notifications/notifications.types';
@@ -77,7 +77,7 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
     audits.set(entry.auditId, entry);
     const type = entry.action === 'NGO_REQUEST_CREATED' ? 'NGO_REQUEST_SUBMITTED' : entry.action;
     if ((NOTIFICATION_EVENT_TYPES as readonly string[]).includes(type)) {
-      await events.processEventBridgeEvent(entry.auditId, type, { entityId: entry.entityId, occurredAt: entry.timestamp });
+      await events.processEventBridgeEvent(entry.auditId, type, { entityId: entry.entityId, occurredAt: entry.timestamp, metadata: entry.metadata });
     }
   }
 
@@ -131,6 +131,13 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
       completed.set(scope, { route: url.pathname, input: serialized, result });
       return result;
     }
+    async function maybeOnce<T>(validate: (input: unknown) => T, run: (input: T) => unknown | Promise<unknown>) {
+      const rawKey = req.headers['idempotency-key'];
+      if (typeof rawKey === 'string' && rawKey.trim().length > 0) {
+        return once(validate, run);
+      }
+      return run(validate(await ctx.json()));
+    }
 
     if (area === 'notifications') {
       const actor = requireRole('NGO', 'VOLUNTEER', 'ADMIN');
@@ -174,7 +181,8 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
       }
       if (method === 'GET' && resource === 'deliveries') return [...deliveries.values()].filter((row) => row.assignedVolunteerId === actor.id || actor.role === 'ADMIN').map(deliveryView);
       if (method === 'POST' && resource === 'deliveries' && (action === 'pickup' || action === 'dispatch')) {
-        const result = action === 'pickup' ? await deliveryService.pickupDelivery(actor.id, entityId) : await deliveryService.dispatchDelivery(actor.id, entityId);
+        const volunteerActor = requireRole('VOLUNTEER');
+        const result = action === 'pickup' ? await deliveryService.pickupDelivery(volunteerActor.id, entityId) : await deliveryService.dispatchDelivery(volunteerActor.id, entityId);
         await recordAudit(result.auditLog);
         return deliveryView(result.delivery);
       }
@@ -226,6 +234,7 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
             for (const row of items) inventory.credit(batch.locationId, row.category, row.quantity);
             const donation = donations.records.get(donationId)!;
             donation.status = items.every((row) => row.rejected === 0) ? 'VERIFIED' : items.every((row) => row.quantity === 0) ? 'REJECTED' : 'PARTIALLY_VERIFIED';
+            donation.verifiedItems = items.map((row) => ({ category: row.category, usableQuantity: row.quantity, rejectedQuantity: row.rejected, ...(row.reason ? { reason: row.reason } : {}) }));
             donation.verifiedAt = verifiedAt;
             donation.verificationNote = 'Physically verified as part of a collection batch.';
           }
@@ -241,7 +250,10 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
       if (method === 'GET' && resource === 'inventory') return inventory.rows().map(({ category, available }) => ({ category, available }));
       if (method === 'GET' && resource === 'deliveries') {
         if (entityId) return deliveryView(await deliveryService.getNgoDelivery(actor.id, entityId));
-        return [...deliveries.values()].filter((row) => row.ngoId === actor.id).map(deliveryView);
+        const query = listDeliveriesQuerySchema.parse(Object.fromEntries(url.searchParams));
+        const result = await deliveryService.listNgoDeliveries(actor.id, query);
+        ctx.meta = { limit: query.limit, ...(result.nextToken ? { nextToken: result.nextToken } : {}) };
+        return result.items.map(deliveryView);
       }
       if (method === 'POST' && resource === 'deliveries' && (action === 'confirm' || action === 'discrepancy')) {
         return once((input) => action === 'discrepancy' ? reportDiscrepancyBodySchema.parse(input) : confirmInput.parse(input), async (input) => {
@@ -255,11 +267,13 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
       }
       if (resource === 'requests') {
         if (method === 'POST' && !entityId) {
-          const input = createNgoRequestSchema.parse(await ctx.json());
-          const result = await ngoRequests.createRequest(actor.id, input);
-          await recordAudit(result.auditLog);
+          const request = await maybeOnce((raw) => createNgoRequestSchema.parse(raw), async (input) => {
+            const result = await ngoRequests.createRequest(actor.id, input);
+            await recordAudit(result.auditLog);
+            return result.request;
+          });
           res.statusCode = 201;
-          return result.request;
+          return request;
         }
         if (method === 'GET' && !entityId) {
           const query = listNgoRequestsQuerySchema.parse(Object.fromEntries(url.searchParams));
@@ -302,7 +316,19 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
         completedDeliveries: [...deliveries.values()].filter((row) => ['DELIVERED', 'DISCREPANCY'].includes(row.status)).length,
         inventory: inventory.rows(),
       };
-      if (method === 'GET' && resource === 'audit') return [...audits.values()].reverse();
+      if (method === 'GET' && resource === 'audit') {
+        const entityType = url.searchParams.get('entityType') ?? undefined;
+        const entityIdFilter = url.searchParams.get('entityId') ?? undefined;
+        const performedBy = url.searchParams.get('performedBy') ?? undefined;
+        return [...audits.values()]
+          .filter((entry) => {
+            if (entityType && entry.entityType !== entityType) return false;
+            if (entityIdFilter && entry.entityId !== entityIdFilter) return false;
+            if (performedBy && entry.actorId !== performedBy) return false;
+            return true;
+          })
+          .reverse();
+      }
       if (resource === 'volunteers' || resource === 'ngos') {
         const directoryRole = resource === 'volunteers' ? 'VOLUNTEER' : 'NGO';
         if (method === 'GET' && !entityId) return accounts.list(directoryRole);
@@ -339,12 +365,17 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
       }
       if (method === 'PATCH' && resource === 'inventory') {
         const name = stockName(entityId);
-        const { delta, reason, locationId } = z.object({
-          delta: z.number().int().min(-5000).max(5000), reason: z.string().trim().min(1).max(200), locationId: id.default(locations[0].locationId),
-        }).parse(await ctx.json());
-        const row = inventory.credit(locationId, name, delta);
-        await audit('INVENTORY', locationId + ':' + name, 'STOCK_ADJUSTED', { reason, delta });
-        return row;
+        return maybeOnce((raw) => {
+          const parsed = z.object({
+            delta: z.number().int().min(-5000).max(5000), reason: z.string().trim().min(1).max(200), locationId: id.default(locations[0].locationId),
+          }).parse(raw);
+          if (parsed.delta === 0) return fail(400, 'Quantity change must be non-zero.');
+          return parsed;
+        }, async ({ delta, reason, locationId }) => {
+          const row = inventory.credit(locationId, name, delta);
+          await audit('INVENTORY', locationId + ':' + name, 'STOCK_ADJUSTED', { reason, delta });
+          return row;
+        });
       }
       if (method === 'POST' && resource === 'requests') {
         if (action === 'reject') {
@@ -411,14 +442,17 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
         return fail(400, 'Received quantities must be within the dispatched quantities.');
       }
       let result: DeliveryMutationResult;
-      if (quantities.some((quantity, index) => quantity < delivery.approvedItems[index].quantity)) {
-        const remaining = new Map(delivery.approvedItems.map((item, index) => [item.category, quantities[index]]));
+      const hasShortfall = quantities.some((quantity, index) => quantity < delivery.approvedItems[index].quantity);
+      const discrepancyNote = input.discrepancy?.trim();
+      if (hasShortfall || discrepancyNote) {
+        const remaining = new Map(delivery.approvedItems.map((item, index) => [stockName(item.category), quantities[index]]));
         const items = delivery.reservedAllocations.map((allocation) => {
-          const receivedQuantity = Math.min(allocation.quantity, remaining.get(allocation.category) ?? 0);
-          remaining.set(allocation.category, (remaining.get(allocation.category) ?? 0) - receivedQuantity);
+          const key = stockName(allocation.category);
+          const receivedQuantity = Math.min(allocation.quantity, remaining.get(key) ?? 0);
+          remaining.set(key, (remaining.get(key) ?? 0) - receivedQuantity);
           return { locationId: allocation.locationId, category: allocation.category, receivedQuantity, missingQuantity: allocation.quantity - receivedQuantity };
         });
-        result = await deliveryService.reportDiscrepancy(ngoId, deliveryId, reportDiscrepancyBodySchema.parse({ items, reason: input.discrepancy }));
+        result = await deliveryService.reportDiscrepancy(ngoId, deliveryId, reportDiscrepancyBodySchema.parse({ items, reason: discrepancyNote }));
       } else {
         result = await deliveryService.confirmDelivery(ngoId, deliveryId);
       }

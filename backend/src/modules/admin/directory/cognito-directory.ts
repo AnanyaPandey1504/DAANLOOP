@@ -1,11 +1,11 @@
 import {
   CognitoIdentityProviderClient, ListUsersInGroupCommand, AdminCreateUserCommand, AdminAddUserToGroupCommand,
-  AdminDeleteUserCommand, AdminDisableUserCommand, AdminEnableUserCommand, AdminUserGlobalSignOutCommand,
-  type UserType,
+  AdminDeleteUserCommand, AdminDisableUserCommand, AdminEnableUserCommand, AdminSetUserPasswordCommand,
+  AdminUserGlobalSignOutCommand, type UserType,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { getEnv, requireEnv } from '../../../shared/env';
 import type { UserRole } from '../../../shared/auth';
-import { ConflictError, NotFoundError } from '../../../shared/errors';
+import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors';
 
 function toAccount(user: UserType, role: UserRole) {
   const attributes = new Map(user.Attributes?.map((item) => [item.Name, item.Value]));
@@ -42,20 +42,42 @@ export class CognitoDirectory {
 
   async create(role: 'NGO' | 'VOLUNTEER', data: { name: string; email: string; password: string }) {
     const pool = this.pool;
-    const result = await this.client.send(new AdminCreateUserCommand({
-      UserPoolId: pool, Username: data.email,
-      TemporaryPassword: data.password, MessageAction: 'SUPPRESS',
-      UserAttributes: [{ Name: 'email', Value: data.email }, { Name: 'name', Value: data.name }],
-    }));
-    if (!result.User?.Username) throw new ConflictError('Account creation did not return a user.');
+    const normalizedEmail = data.email.trim().toLowerCase();
+    let result;
     try {
-      await this.client.send(new AdminAddUserToGroupCommand({ UserPoolId: pool, Username: result.User.Username, GroupName: role }));
+      result = await this.client.send(new AdminCreateUserCommand({
+        UserPoolId: pool, Username: normalizedEmail,
+        TemporaryPassword: data.password, MessageAction: 'SUPPRESS',
+        UserAttributes: [
+          { Name: 'email', Value: normalizedEmail },
+          { Name: 'email_verified', Value: 'true' },
+          { Name: 'name', Value: data.name },
+        ],
+      }));
     } catch (error) {
-      // Roll back the account created in this operation if role assignment fails.
-      await this.client.send(new AdminDeleteUserCommand({ UserPoolId: pool, Username: result.User.Username })).catch(() => {});
+      const name = (error as { name?: string })?.name;
+      if (name === 'UsernameExistsException') throw new ConflictError('An account already uses this email.');
+      if (name === 'InvalidPasswordException' || name === 'InvalidParameterException') {
+        throw new ValidationError('Password does not meet Cognito policy requirements (include uppercase, lowercase, number, and symbol).');
+      }
       throw error;
     }
-    return toAccount(result.User, role);
+    if (!result.User?.Username) throw new ConflictError('Account creation did not return a user.');
+    try {
+      await this.client.send(new AdminSetUserPasswordCommand({
+        UserPoolId: pool, Username: result.User.Username, Password: data.password, Permanent: true,
+      }));
+      await this.client.send(new AdminAddUserToGroupCommand({ UserPoolId: pool, Username: result.User.Username, GroupName: role }));
+    } catch (error) {
+      // Roll back the account created in this operation if password setup or role assignment fails.
+      await this.client.send(new AdminDeleteUserCommand({ UserPoolId: pool, Username: result.User.Username })).catch(() => {});
+      const name = (error as { name?: string })?.name;
+      if (name === 'InvalidPasswordException' || name === 'InvalidParameterException') {
+        throw new ValidationError('Password does not meet Cognito policy requirements (include uppercase, lowercase, number, and symbol).');
+      }
+      throw error;
+    }
+    return { ...toAccount(result.User, role), accountStatus: 'CONFIRMED' };
   }
 
   async setActive(role: 'NGO' | 'VOLUNTEER', id: string, active: boolean) {

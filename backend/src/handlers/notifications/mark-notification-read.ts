@@ -32,7 +32,7 @@ export async function handler(
     );
 
     await persistAudit(auditLog);
-    return successResponse(notification, 200);
+    return successResponse({ ...notification, id: notification.notificationId, read: notification.isRead }, 200);
   } catch (err) {
     return errorResponse(err);
   }

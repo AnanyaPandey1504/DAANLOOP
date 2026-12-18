@@ -13,14 +13,14 @@ export function publicLocation(location: { locationId: string; locationName: str
   return { locationId: location.locationId, locationName: location.locationName, active: location.active };
 }
 export function publicDonation(record: DonationRecord) {
-  const { donationId, locationId, locationName, status, declaredItems, submittedAt, verifiedAt, verificationNote } = record;
-  return { donationId, locationId, locationName, status, declaredItems, submittedAt, verifiedAt, verificationNote };
+  const { donationId, locationId, locationName, status, declaredItems, verifiedItems, submittedAt, verifiedAt, verificationNote } = record;
+  return { donationId, locationId, locationName, status, declaredItems, ...(verifiedItems ? { verifiedItems } : {}), submittedAt, verifiedAt, verificationNote };
 }
 
 export class DonationService {
   constructor(private readonly repository = new DonationRepository(), private readonly photos = new DonationPhotos()) {}
 
-  async listLocations() { return (await this.repository.listLocations()).filter((row) => row.active).map((row) => ({ ...publicLocation(row), qrReference: row.qrReference })); }
+  async listLocations() { return (await this.repository.listLocations()).filter((row) => row.active).map(publicLocation); }
   async resolve(reference: string) { return publicLocation(await this.repository.resolveLocation(reference)); }
 
   async create(input: z.infer<typeof createDonationSchema>) {

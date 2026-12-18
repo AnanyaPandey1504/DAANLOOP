@@ -1,32 +1,43 @@
 import { z } from 'zod';
+import { clothingCategorySchema } from '../donations/donation.schema';
+
+function normalizeCategoryKey(raw: string): string {
+  const trimmed = raw.trim();
+  const lowered = trimmed.toUpperCase() === 'WINTER_JACKETS' ? 'jackets' : trimmed.toLowerCase();
+  const parsed = clothingCategorySchema.safeParse(lowered);
+  return parsed.success ? parsed.data : lowered;
+}
 
 const requestedItemSchema = z.object({
-  category: z.string().trim().min(1, 'Category is required'),
+  category: z.string().trim().min(1, 'Category is required').max(64, 'Category name is too long'),
   quantity: z
     .number()
     .int('Quantity must be an integer')
-    .positive('Quantity must be greater than 0'),
+    .positive('Quantity must be greater than 0')
+    .max(10_000, 'Quantity cannot exceed 10000'),
 });
 
 export const createNgoRequestSchema = z
   .object({
     requestedItems: z
       .array(requestedItemSchema)
-      .min(1, 'At least one requested item is required'),
+      .min(1, 'At least one requested item is required')
+      .max(50, 'Cannot request more than 50 categories at once'),
     urgent: z.boolean().optional(),
     notes: z.string().trim().max(500, 'Notes cannot exceed 500 characters').optional(),
   })
   .superRefine((data, ctx) => {
     const seen = new Set<string>();
     data.requestedItems.forEach((item, index) => {
-      if (seen.has(item.category)) {
+      const normalized = normalizeCategoryKey(item.category);
+      if (seen.has(normalized)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: `Duplicate clothing category: ${item.category}`,
           path: ['requestedItems', index, 'category'],
         });
       }
-      seen.add(item.category);
+      seen.add(normalized);
     });
   });
 

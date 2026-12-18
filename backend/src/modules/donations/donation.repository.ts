@@ -4,8 +4,7 @@ import { requireEnv } from '../../shared/env';
 import { ConflictError, NotFoundError } from '../../shared/errors';
 import { auditWrite } from '../../shared/audit-repository';
 import type { AuditLogEntry } from '../../shared/audit';
-import type { DonationItem } from './donation.schema';
-import type { PhotoContentType } from './photo';
+import type { DonationItem, PhotoContentType } from './donation.schema';
 
 export interface LocationRecord {
   locationId: string;
@@ -31,6 +30,7 @@ export interface DonationRecord {
   submittedAt?: string;
   statusSubmittedAt?: string;
   collectionBatchId?: string;
+  verifiedItems?: { category: string; usableQuantity: number; rejectedQuantity: number; reason?: string }[];
   verifiedAt?: string;
   verificationNote?: string;
 }

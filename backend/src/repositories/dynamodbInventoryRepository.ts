@@ -29,8 +29,7 @@ import type {
   StockReservationRecord,
 } from "./inventoryRepository";
 
-const TABLE_NAME =
-  process.env.INVENTORY_TABLE_NAME || "DaanLoopInventory";
+const tableName = () => process.env.INVENTORY_TABLE_NAME || "DaanLoopInventory";
 
 const RESERVATION_SK = "RESERVATION";
 const MAX_TRANSACTION_ALLOCATIONS = 49;
@@ -77,15 +76,15 @@ export class DynamoDBInventoryRepository
       const page = cursor ? { ExclusiveStartKey: cursor } : {};
       const result = filters?.locationId
         ? await dynamoDBDocumentClient.send(new QueryCommand({
-            TableName: TABLE_NAME, KeyConditionExpression: 'PK = :pk',
+            TableName: tableName(), KeyConditionExpression: 'PK = :pk',
             ExpressionAttributeValues: { ':pk': filters.locationId }, ...page,
           }))
         : filters?.status
           ? await dynamoDBDocumentClient.send(new QueryCommand({
-              TableName: TABLE_NAME, IndexName: 'GSI1', KeyConditionExpression: 'GSI1PK = :status',
+              TableName: tableName(), IndexName: 'GSI1', KeyConditionExpression: 'GSI1PK = :status',
               ExpressionAttributeValues: { ':status': filters.status }, ...page,
             }))
-          : await dynamoDBDocumentClient.send(new ScanCommand({ TableName: TABLE_NAME, ...page }));
+          : await dynamoDBDocumentClient.send(new ScanCommand({ TableName: tableName(), ...page }));
       records.push(...((result.Items ?? []) as InventoryRecord[]));
       cursor = result.LastEvaluatedKey;
     } while (cursor);
@@ -119,7 +118,7 @@ export class DynamoDBInventoryRepository
   ): Promise<InventoryRecord | null> {
     const result = await dynamoDBDocumentClient.send(
       new GetCommand({
-        TableName: TABLE_NAME,
+        TableName: tableName(),
         Key: inventoryKeys(locationId, category, status),
         ConsistentRead: true,
       })
@@ -183,7 +182,7 @@ export class DynamoDBInventoryRepository
     try {
       const result = await dynamoDBDocumentClient.send(
         new UpdateCommand({
-          TableName: TABLE_NAME,
+          TableName: tableName(),
           Key: keys,
           UpdateExpression:
             "SET #quantity = :quantity, #version = #version + :one, #updatedAt = :updatedAt",
@@ -238,7 +237,7 @@ export class DynamoDBInventoryRepository
 
     await dynamoDBDocumentClient.send(
       new PutCommand({
-        TableName: TABLE_NAME,
+        TableName: tableName(),
         Item: item,
         ConditionExpression:
           "attribute_not_exists(PK) AND attribute_not_exists(SK)",
@@ -293,7 +292,7 @@ export class DynamoDBInventoryRepository
       // Decrease AVAILABLE stock.
       transactionItems.push({
         Update: {
-          TableName: TABLE_NAME,
+          TableName: tableName(),
           Key: inventoryKeys(
             allocation.locationId,
             allocation.category,
@@ -320,7 +319,7 @@ export class DynamoDBInventoryRepository
       // Increase RESERVED stock, creating the record if necessary.
       transactionItems.push({
         Update: {
-          TableName: TABLE_NAME,
+          TableName: tableName(),
           Key: inventoryKeys(
             allocation.locationId,
             allocation.category,
@@ -360,7 +359,7 @@ export class DynamoDBInventoryRepository
     // Store the reservation marker in the same transaction.
     transactionItems.push({
       Put: {
-        TableName: TABLE_NAME,
+        TableName: tableName(),
         Item: {
           ...reservationKeys(requestId),
           recordType: "RESERVATION",
@@ -414,7 +413,7 @@ export class DynamoDBInventoryRepository
   ): Promise<StockReservationRecord | null> {
     const result = await dynamoDBDocumentClient.send(
       new GetCommand({
-        TableName: TABLE_NAME,
+        TableName: tableName(),
         Key: reservationKeys(requestId),
         ConsistentRead: true,
       })

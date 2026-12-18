@@ -11,6 +11,7 @@ import type {
 } from "../types/collection.types";
 
 import type {
+  BatchActor,
   CollectionRepository,
   DonationReader,
 } from "../repositories/collectionRepository";
@@ -32,7 +33,8 @@ export class CollectionService {
    * belonging to the same location.
    */
   async createBatch(
-    input: CreateCollectionBatchInput
+    input: CreateCollectionBatchInput,
+    actor?: BatchActor
   ): Promise<CollectionBatch> {
     const donations: Donation[] = [];
 
@@ -71,7 +73,7 @@ export class CollectionService {
       updatedAt: new Date().toISOString(),
     };
 
-    await this.collectionRepository.createBatch(batch);
+    await this.collectionRepository.createBatch(batch, actor);
 
     return batch;
   }
@@ -81,12 +83,14 @@ export class CollectionService {
    */
   async assignBatch(
     batchId: string,
-    input: AssignCollectionBatchInput
+    input: AssignCollectionBatchInput,
+    actor?: BatchActor
   ): Promise<CollectionBatch> {
     const batch =
       await this.collectionRepository.assignVolunteer(
         batchId,
-        input.volunteerId
+        input.volunteerId,
+        actor
       );
 
     if (!batch) {
@@ -103,7 +107,8 @@ export class CollectionService {
    */
   async collectBatch(
     batchId: string,
-    volunteerId: string
+    volunteerId: string,
+    actor?: BatchActor
   ): Promise<CollectionBatch> {
     const batch =
       await this.collectionRepository.getBatch(batchId);
@@ -128,7 +133,8 @@ export class CollectionService {
       await this.collectionRepository.updateBatchStatus(
         batchId,
         "ASSIGNED",
-        "COLLECTED"
+        "COLLECTED",
+        actor
       );
 
     if (!updatedBatch) {
@@ -140,7 +146,7 @@ export class CollectionService {
     return updatedBatch;
   }
 
-  async verifyDonations(batchId: string, volunteerId: string, inspections: DonationInspections, operationKey?: string) {
+  async verifyDonations(batchId: string, volunteerId: string, inspections: DonationInspections, operationKey?: string, actor?: BatchActor) {
     const batch = await this.collectionRepository.getBatch(batchId);
     if (!batch) throw new Error('Collection batch not found');
     if (batch.assignedVolunteerId !== volunteerId) throw new Error('You are not assigned to this collection batch');
@@ -151,7 +157,7 @@ export class CollectionService {
     const donations = await Promise.all(batch.donationIds.map((id) => this.donationReader.getDonation(id)));
     if (donations.some((record) => !record)) throw new Error('Donation not found');
     const items = summarizeInspections(donations.map((record) => record!), inspections);
-    return this.verifyBatch(batchId, volunteerId, { items }, inspections, operationKey);
+    return this.verifyBatch(batchId, volunteerId, { items }, inspections, operationKey, actor);
   }
 
   /**
@@ -162,7 +168,8 @@ export class CollectionService {
     volunteerId: string,
     input: VerifyBatchInput,
     inspections?: DonationInspections,
-    operationKey?: string
+    operationKey?: string,
+    actor?: BatchActor
   ): Promise<CollectionBatch> {
     const batch =
       await this.collectionRepository.getBatch(batchId);
@@ -283,7 +290,8 @@ export class CollectionService {
         batchId,
         "COLLECTED",
         verification,
-        newStatus
+        newStatus,
+        actor
       );
 
     if (!updatedBatch) {

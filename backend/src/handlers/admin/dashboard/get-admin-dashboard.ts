@@ -6,6 +6,8 @@ import { requireEnv } from '../../../shared/env';
 import { DonationRepository, type DonationRecord } from '../../../modules/donations/donation.repository';
 import { publicDonation } from '../../../modules/donations/donation.service';
 import { DynamoDBInventoryRepository } from '../../../repositories/dynamodbInventoryRepository';
+import { DynamoDBCollectionRepository } from '../../../repositories/dynamodbCollectionRepository';
+import { buildBatchView } from '../../../repositories/batch-view';
 import { inventoryView } from '../../../modules/inventory/inventory-view';
 import type { CollectionBatch } from '../../../types/collection.types';
 import type { NgoRequestRecord } from '../../../modules/ngo-requests/ngo-requests.types';
@@ -13,7 +15,8 @@ import type { DeliveryRecord } from '../../../modules/deliveries/deliveries.type
 import { deliveryView } from '../../../modules/deliveries/delivery-view';
 import { CognitoDirectory } from '../../../modules/admin/directory/cognito-directory';
 import type { AuditLogEntry } from '../../../shared/audit';
-import { batchView } from '../../volunteers/index';
+
+const collectionRepository = new DynamoDBCollectionRepository();
 
 export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> {
   try {
@@ -27,12 +30,22 @@ export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayPr
       new DynamoDBInventoryRepository().getInventory(), new DonationRepository().listLocations(),
       directory.all('VOLUNTEER'), directory.all('NGO'), scanRows<AuditLogEntry>(requireEnv('AUDIT_LOGS_TABLE')),
     ]);
+    const sortedLocations = [...locations].sort((a, b) => a.locationId.localeCompare(b.locationId));
+    const sortedDonations = donations
+      .filter((row) => row.status !== 'DRAFT')
+      .sort((a, b) => (b.submittedAt ?? b.createdAt).localeCompare(a.submittedAt ?? a.createdAt))
+      .map(publicDonation);
+    const sortedBatches = [...batches].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const sortedRequests = [...requests].sort((a, b) => a.requestedAt.localeCompare(b.requestedAt));
+    const sortedDeliveries = [...deliveries].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(deliveryView);
     return successResponse({
-      donations: donations.filter((row) => row.status !== 'DRAFT').map(publicDonation),
-      batches: await Promise.all(batches.map(batchView)), requests, deliveries: deliveries.map(deliveryView),
-      ...inventoryView(records, locations.map((location) => location.locationId)),
-      locations, volunteers, ngos,
-      audits: audits.sort((a,b) => b.timestamp.localeCompare(a.timestamp)).map((row) => ({ ...row, subject: row.entityId, role: row.actorRole, at: row.timestamp })),
+      donations: sortedDonations,
+      batches: await Promise.all(sortedBatches.map((batch) => buildBatchView(batch, collectionRepository))),
+      requests: sortedRequests,
+      deliveries: sortedDeliveries,
+      ...inventoryView(records, sortedLocations.map((location) => location.locationId)),
+      locations: sortedLocations, volunteers, ngos,
+      audits: audits.sort((a, b) => b.timestamp.localeCompare(a.timestamp)).map((row) => ({ ...row, subject: row.entityId, role: row.actorRole, at: row.timestamp })),
     });
   } catch (error) { return errorResponse(error); }
 }

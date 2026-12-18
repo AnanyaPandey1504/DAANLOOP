@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { generateIdempotencyKey } from '@/lib/api-client';
 import {
   cancelNgoRequest,
   createNgoRequest,
@@ -31,9 +33,17 @@ export function useNgoRequestDetail(id: string) {
 
 export function useCreateNgoRequest() {
   const queryClient = useQueryClient();
+  const pendingKey = useRef<{ signature: string; key: string }>();
   return useMutation({
-    mutationFn: (payload: CreateNgoRequestPayload) => createNgoRequest(payload),
+    mutationFn: (payload: CreateNgoRequestPayload) => {
+      const signature = JSON.stringify(payload);
+      if (pendingKey.current?.signature !== signature) {
+        pendingKey.current = { signature, key: generateIdempotencyKey() };
+      }
+      return createNgoRequest(payload, pendingKey.current.key);
+    },
     onSuccess: () => {
+      pendingKey.current = undefined;
       queryClient.invalidateQueries({ queryKey: ngoRequestKeys.all });
     },
   });

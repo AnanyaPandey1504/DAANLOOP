@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { Button } from '@/components/ui/Button';
 import { ActionError } from './OperationsParts';
@@ -16,6 +17,10 @@ export function DropPointQr({ point }: { point: Omit<DropLocation, 'landmark'> }
   const link = new URL(path, import.meta.env.VITE_DONATION_QR_ORIGIN || window.location.origin).href;
 
   useEffect(() => {
+    setStorage(point.storageNote ?? '');
+  }, [point.storageNote]);
+
+  useEffect(() => {
     if (!open) return;
     let active = true;
     setImage('');
@@ -28,7 +33,7 @@ export function DropPointQr({ point }: { point: Omit<DropLocation, 'landmark'> }
 
   return <li>
     <div className="flex flex-wrap items-center gap-x-2">
-      <a href={path} className="underline decoration-frost underline-offset-4">{point.locationName}</a>
+      <Link to={path} className="underline decoration-frost underline-offset-4">{point.locationName}</Link>
       <span className="font-mono text-xs">{point.locationId}</span>
       <span className="text-xs font-semibold text-frost-muted">{point.active ? 'Active' : 'Paused'}</span>
       <button type="button" aria-expanded={open} className="font-semibold text-verified underline" onClick={() => setOpen(!open)}>{open ? 'Hide QR' : 'Show QR'}</button>

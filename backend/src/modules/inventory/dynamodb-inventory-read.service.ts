@@ -1,5 +1,6 @@
 import { DynamoDBInventoryRepository } from '../../repositories/dynamodbInventoryRepository';
 import type { InventoryReadService } from './inventory.interface';
+import { clothingCategorySchema } from '../donations/donation.schema';
 import { canonicalCategory } from './stock-mutations';
 import type { RequestedClothingItem, ReservedAllocation } from '../ngo-requests/ngo-requests.types';
 import { ConflictError } from '../../shared/errors';
@@ -29,8 +30,14 @@ export class RealInventoryReadService implements InventoryReadService {
 
   async summary() {
     const records = await this.repository.getInventory({ status: 'AVAILABLE' });
-    const totals = new Map<string, number>();
-    for (const record of records) totals.set(record.category, (totals.get(record.category) ?? 0) + record.quantity);
+    const totals = new Map<string, number>(
+      clothingCategorySchema.options.map((category) => [category, 0])
+    );
+    for (const record of records) {
+      let category: string;
+      try { category = canonicalCategory(record.category); } catch { continue; }
+      totals.set(category, (totals.get(category) ?? 0) + record.quantity);
+    }
     return [...totals].map(([category, available]) => ({ category, available }));
   }
 }

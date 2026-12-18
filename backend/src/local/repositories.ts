@@ -102,10 +102,12 @@ export class LocalDeliveriesRepository extends DeliveriesRepository {
   }
   override async listAllDeliveries(limit: number, cursor?: Record<string, unknown>) { return this.list([...this.deliveries.values()], limit, cursor); }
   override async listByNgo(id: string, limit: number, cursor?: Record<string, unknown>) {
-    return this.list([...this.deliveries.values()].filter((row) => row.ngoId === id), limit, cursor);
+    return page([...this.deliveries.values()].filter((row) => row.ngoId === id).reverse(), limit, cursor,
+      ({ deliveryId, ngoId, createdAt }) => ({ deliveryId, ngoId, createdAt }));
   }
   override async listByVolunteer(id: string, limit: number, cursor?: Record<string, unknown>) {
-    return this.list([...this.deliveries.values()].filter((row) => row.assignedVolunteerId === id), limit, cursor);
+    return page([...this.deliveries.values()].filter((row) => row.assignedVolunteerId === id).reverse(), limit, cursor,
+      ({ deliveryId, assignedVolunteerId, createdAt }) => ({ deliveryId, assignedVolunteerId, createdAt }));
   }
   private transition(id: string, expected: DeliveryStatus, changes: Partial<DeliveryRecord>, now: string) {
     const row = this.deliveries.get(id);

@@ -10,7 +10,12 @@ export function inventoryView(records: InventoryRecord[], locationIds: string[])
   const summary = new Map(clothingCategorySchema.options.map((category) => [category as string, { category, ...empty() }]));
   const located = new Map<string, Counts & { locationId: string; category: string; version: number }>(locationIds.flatMap((locationId) => clothingCategorySchema.options.map((category) => [locationId + ':' + category, { locationId, category, ...empty(), version: 0 }])));
   for (const record of records) {
-    const category = canonicalCategory(record.category);
+    let category: string;
+    try {
+      category = canonicalCategory(record.category);
+    } catch {
+      continue;
+    }
     const field = fields[record.status];
     const aggregate = summary.get(category);
     const row = located.get(record.locationId + ':' + category);

@@ -12,6 +12,7 @@ import {
 import { getDynamoDbClient } from '../../shared/dynamodb';
 import { requireEnv } from '../../shared/env';
 import { ConflictError } from '../../shared/errors';
+import { isConditionalTransactionError } from '../../shared/transactions';
 import type { DeliveryDiscrepancy, DeliveryRecord } from './deliveries.types';
 
 export interface DeliveryPage {
@@ -57,7 +58,7 @@ export class DeliveriesRepository {
         })
       );
     } catch (err) {
-      if (err instanceof TransactionCanceledException) {
+      if (err instanceof TransactionCanceledException && isConditionalTransactionError(err)) {
         throw new ConflictError(
           'Delivery already exists for this request or request is not in an approved state'
         );

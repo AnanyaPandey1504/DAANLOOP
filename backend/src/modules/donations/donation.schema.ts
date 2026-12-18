@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { PHOTO_CONTENT_TYPES, MAX_PHOTO_BYTES } from './photo';
+
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+export const PHOTO_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type PhotoContentType = typeof PHOTO_CONTENT_TYPES[number];
 
 export const clothingCategorySchema = z.enum(['shirts', 'jeans', 'trousers', 'sweaters', 'jackets', 'blankets', 'shawls', 'kids_wear', 'thermals', 'socks', 'other']);
 export const donationItemSchema = z.object({ category: clothingCategorySchema, quantity: z.number().int().min(1).max(500) });

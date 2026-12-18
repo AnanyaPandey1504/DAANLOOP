@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { z } from 'zod';
 import { buildAuditLogItem } from '../../shared/audit';
 import {
   ConflictError,
@@ -17,16 +18,38 @@ import type {
 } from './deliveries.types';
 import type { InventoryDeliveryService } from './inventory-delivery.interface';
 
-function decodeCursor(token: string): Record<string, unknown> {
+const adminCursorSchema = z.object({
+  deliveryId: z.string().min(1),
+});
+
+const volunteerCursorSchema = z.object({
+  deliveryId: z.string().min(1),
+  assignedVolunteerId: z.string().min(1),
+  createdAt: z.string().min(1),
+});
+
+const ngoCursorSchema = z.object({
+  deliveryId: z.string().min(1),
+  ngoId: z.string().min(1),
+  createdAt: z.string().min(1),
+});
+
+function decodeCursor<T extends Record<string, unknown>>(
+  token: string,
+  schema: z.ZodType<T>,
+  validate?: (data: T) => boolean
+): Record<string, unknown> {
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('Invalid cursor');
-    }
-    return parsed as Record<string, unknown>;
+    parsed = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
   } catch {
     throw new ValidationError('Invalid pagination cursor');
   }
+  const result = schema.safeParse(parsed);
+  if (!result.success || (validate && !validate(result.data))) {
+    throw new ValidationError('Invalid pagination cursor');
+  }
+  return result.data;
 }
 
 function encodeCursor(key: Record<string, unknown>): string {
@@ -103,7 +126,7 @@ export class DeliveriesService {
     query: ListDeliveriesQuery
   ): Promise<ListDeliveriesResult> {
     const exclusiveStartKey = query.nextToken
-      ? decodeCursor(query.nextToken)
+      ? decodeCursor(query.nextToken, adminCursorSchema)
       : undefined;
     const page = await this.deliveriesRepository.listAllDeliveries(
       query.limit,
@@ -158,7 +181,7 @@ export class DeliveriesService {
     query: ListDeliveriesQuery
   ): Promise<ListDeliveriesResult> {
     const exclusiveStartKey = query.nextToken
-      ? decodeCursor(query.nextToken)
+      ? decodeCursor(query.nextToken, volunteerCursorSchema, (data) => data.assignedVolunteerId === volunteerId)
       : undefined;
     const page = await this.deliveriesRepository.listByVolunteer(
       volunteerId,
@@ -264,7 +287,7 @@ export class DeliveriesService {
     query: ListDeliveriesQuery
   ): Promise<ListDeliveriesResult> {
     const exclusiveStartKey = query.nextToken
-      ? decodeCursor(query.nextToken)
+      ? decodeCursor(query.nextToken, ngoCursorSchema, (data) => data.ngoId === ngoId)
       : undefined;
     const page = await this.deliveriesRepository.listByNgo(
       ngoId,

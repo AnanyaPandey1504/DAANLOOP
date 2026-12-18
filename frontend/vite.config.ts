@@ -1,6 +1,5 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
-import { createLocalApi } from '../backend/src/local/middleware';
 
 export default defineConfig(({ mode }) => {
   const externalBackend = process.env.DAANLOOP_BACKEND_ORIGIN;
@@ -12,7 +11,7 @@ export default defineConfig(({ mode }) => {
       {
         name: 'blanket-run-local-api',
         apply: 'serve',
-        configureServer(server) {
+        async configureServer(server) {
           if (externalBackend) {
             server.middlewares.use((req, res, next) => {
               const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
@@ -27,6 +26,9 @@ export default defineConfig(({ mode }) => {
             });
             return;
           }
+          // Dynamically import local SQLite middleware only in dev server mode so production builds
+          // do not require node:sqlite or native sharp binaries.
+          const { createLocalApi } = await import('../backend/src/local/middleware');
           const local = createLocalApi(
             env.VITE_ENABLE_DEMO_AUTH === 'true',
             process.env.DAANLOOP_LOCAL_DB || new URL('../backend/.local-data/blanket-run.sqlite', import.meta.url).pathname,
@@ -39,16 +41,6 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@': new URL('./src', import.meta.url).pathname,
-      },
-    },
-    build: {
-      rollupOptions: {
-        output: {
-          manualChunks(id) {
-            if (id.includes('/node_modules/gsap/')) return 'gsap';
-            if (id.includes('/node_modules/animejs/')) return 'anime';
-          },
-        },
       },
     },
     server: { port: 5173, ...(externalBackend ? { proxy: { '/v1': { target: externalBackend } } } : {}) },

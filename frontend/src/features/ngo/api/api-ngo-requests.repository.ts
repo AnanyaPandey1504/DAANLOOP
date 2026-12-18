@@ -1,4 +1,4 @@
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, generateIdempotencyKey } from '@/lib/api-client';
 import { authProvider } from '@/lib/auth-provider';
 import type {
   ApiSuccessEnvelope,
@@ -13,7 +13,8 @@ export class ApiNgoRequestsRepository implements NgoRequestsRepository {
   }
 
   async createRequest(
-    payload: CreateNgoRequestPayload
+    payload: CreateNgoRequestPayload,
+    idempotencyKey?: string
   ): Promise<NgoRequestRecord> {
     const res = await apiFetch<ApiSuccessEnvelope<NgoRequestRecord>>(
       '/ngos/requests',
@@ -21,6 +22,7 @@ export class ApiNgoRequestsRepository implements NgoRequestsRepository {
         method: 'POST',
         envelope: true,
         token: this.getToken(),
+        idempotencyKey: idempotencyKey ?? generateIdempotencyKey(),
         body: payload,
       }
     );

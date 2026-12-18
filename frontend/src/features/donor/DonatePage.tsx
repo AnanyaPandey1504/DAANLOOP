@@ -7,7 +7,7 @@ import { PortalShell } from '@/components/shared/PortalShell';
 import { CLOTHING_CATEGORIES } from '@/lib/constants';
 import { createDonationSchema } from '@/lib/schemas';
 import { uploadToPresignedUrl, validateDonationPhoto } from '@/lib/s3-upload';
-import { generateIdempotencyKey } from '@/lib/api-client';
+import { ApiError, generateIdempotencyKey } from '@/lib/api-client';
 import { createDraft, preparePhoto, resolveDropPoint, submitDraft, type DonationReceipt, type Draft } from './donation-api';
 
 export function DonatePage() {
@@ -36,9 +36,9 @@ function DonationForm({ reference }: { reference: string }) {
     if (!file) return setError('Choose a photo of the donated clothes.');
     const photoError = validateDonationPhoto(file);
     if (photoError) return setError(photoError);
+    let current = work;
     try {
       setStage('Saving donation…');
-      let current = work;
       if (!current) {
         current = { draft: await createDraft(reference, result.data.declaredItems), key: generateIdempotencyKey(), uploaded: false };
         setWork(current);
@@ -53,6 +53,10 @@ function DonationForm({ reference }: { reference: string }) {
       setStage('Submitting donation…');
       setReceipt(await submitDraft(current.draft, current.key));
     } catch (error) {
+      if (current?.uploaded && error instanceof ApiError && (error.status === 400 || error.status === 422)) {
+        // Photo failed server-side validation/sanitization on submit; unlock file picker so donor can replace it.
+        setWork({ ...current, uploaded: false });
+      }
       setError(error instanceof Error ? error.message : 'Could not submit your donation.');
     } finally {
       setStage('');

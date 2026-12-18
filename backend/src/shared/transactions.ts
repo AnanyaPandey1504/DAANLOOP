@@ -23,6 +23,16 @@ function identity(operation: OperationKey) {
   };
 }
 
+export function isConditionalTransactionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { name?: string; CancellationReasons?: Array<{ Code?: string }> };
+  if (err.name === 'ConditionalCheckFailedException') return true;
+  if (err.name !== 'TransactionCanceledException') return false;
+  const reasons = err.CancellationReasons;
+  if (!Array.isArray(reasons) || reasons.length === 0) return true;
+  return reasons.some((reason) => reason.Code === 'ConditionalCheckFailed' || reason.Code === 'TransactionConflict');
+}
+
 export async function readOperation<T>(operation: OperationKey): Promise<T | undefined> {
   const { idempotencyKey, fingerprint } = identity(operation);
   const response = await getDynamoDbClient().send(new GetCommand({
@@ -30,6 +40,10 @@ export async function readOperation<T>(operation: OperationKey): Promise<T | und
     Key: { idempotencyKey }, ConsistentRead: true,
   }));
   if (!response.Item) return undefined;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (typeof response.Item.ttl === 'number' && response.Item.ttl <= nowSeconds) {
+    return undefined;
+  }
   if (response.Item.fingerprint !== fingerprint) throw new ConflictError('This idempotency key is already in use.');
   return JSON.parse(response.Item.responseBody as string) as T;
 }
@@ -40,12 +54,15 @@ export async function commitMutation<T>(items: TransactionItem[], audit: AuditLo
     const previous = await readOperation<T>(operation);
     if (previous !== undefined) return previous;
   }
+  const nowSeconds = Math.floor(Date.now() / 1000);
   const writes = [...items, auditWrite(audit)];
   if (operation) {
     writes.push({ Put: {
       TableName: requireEnv('IDEMPOTENCY_KEYS_TABLE'),
-      Item: { ...identity(operation), operation: operation.operation, responseBody: JSON.stringify(result), statusCode: 200, createdAt: audit.timestamp, ttl: Math.floor(Date.now() / 1000) + 86400 },
-      ConditionExpression: 'attribute_not_exists(idempotencyKey)',
+      Item: { ...identity(operation), operation: operation.operation, responseBody: JSON.stringify(result), statusCode: 200, createdAt: audit.timestamp, ttl: nowSeconds + 86400 },
+      ConditionExpression: 'attribute_not_exists(idempotencyKey) OR #ttl <= :now',
+      ExpressionAttributeNames: { '#ttl': 'ttl' },
+      ExpressionAttributeValues: { ':now': nowSeconds },
     } });
   }
   if (writes.length > 100) throw new ConflictError('This operation exceeds the supported transaction size.');
@@ -56,7 +73,7 @@ export async function commitMutation<T>(items: TransactionItem[], audit: AuditLo
       const previous = await readOperation<T>(operation);
       if (previous !== undefined) return previous;
     }
-    if (['TransactionCanceledException', 'ConditionalCheckFailedException'].includes((error as { name?: string })?.name ?? '')) {
+    if (isConditionalTransactionError(error)) {
       throw new ConflictError('The records or available stock changed. Refresh and try again.');
     }
     throw error;

@@ -14,8 +14,10 @@ function handler(work: (event: APIGatewayProxyEvent) => Promise<unknown>, status
     try {
       return successResponse(await work(event), status);
     } catch (error) {
-      // Do not log request bodies, draft credentials, tracking tokens or signed URLs.
-      return errorResponse(error instanceof AppError ? error : new InternalError());
+      if (error instanceof AppError) return errorResponse(error);
+      // Log only error class name — never request bodies, draft credentials, tracking tokens or signed URLs.
+      console.error('Unhandled donation handler error:', error instanceof Error ? error.name : 'UnknownError');
+      return errorResponse(new InternalError());
     }
   };
 }

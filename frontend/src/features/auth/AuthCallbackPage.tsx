@@ -5,22 +5,35 @@ import { finishCognitoSignIn } from '@/lib/cognito';
 import { storeSession } from '@/lib/auth';
 import { PortalShell } from '@/components/shared/PortalShell';
 
-// React can mount the callback twice in development. Exchange its one-use code only once.
-let completion: ReturnType<typeof finishCognitoSignIn> | undefined;
+// React can mount the callback twice in development. Deduplicate only per callback query string.
+let pendingCallback: { query: string; promise: ReturnType<typeof finishCognitoSignIn> } | undefined;
+
 export function AuthCallbackPage() {
   const [error, setError] = useState('');
   const navigate = useNavigate();
   const client = useQueryClient();
   useEffect(() => {
     let active = true;
-    completion ??= finishCognitoSignIn();
-    void completion.then((session) => {
+    const query = window.location.search;
+    if (!pendingCallback || pendingCallback.query !== query) {
+      pendingCallback = { query, promise: finishCognitoSignIn() };
+    }
+    void pendingCallback.promise.then((session) => {
+      pendingCallback = undefined;
       if (active) {
         client.clear();
         storeSession({ ...session, authMode: 'cognito' });
         navigate('/' + session.role.toLowerCase(), { replace: true });
       }
-    }).catch(() => { if (active) setError('Sign-in could not be completed. Start a new sign-in.'); });
+    }).catch((err: unknown) => {
+      pendingCallback = undefined;
+      if (active) {
+        const reason = err instanceof Error && err.message.includes('active Blanket Run role')
+          ? err.message
+          : 'Sign-in could not be completed. Start a new sign-in.';
+        setError(reason);
+      }
+    });
     return () => { active = false; };
   }, [navigate, client]);
   return <PortalShell section="Sign in"><div className="portal-panel mx-auto max-w-xl space-y-3">

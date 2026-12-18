@@ -46,8 +46,11 @@ export async function beginCognitoSignIn() {
 function sessionFrom(user: User): AuthSession {
   const groups = user.profile['cognito:groups'];
   const role = (['ADMIN', 'VOLUNTEER', 'NGO'] as StaffRole[]).find((role) => Array.isArray(groups) && groups.includes(role));
-  if (!role || user.expired) throw new Error('Your account has no active Blanket Run role.');
-  return { sub: user.profile.sub, email: user.profile.email ?? '', role, accessToken: user.access_token, expiresAt: user.expires_at };
+  // API Gateway REST Cognito Authorizer validates the ID token (which also carries cognito:groups and email).
+  const idToken = user.id_token;
+  if (!role || !idToken || user.expired) throw new Error('Your account has no active Blanket Run role.');
+  const expiresAt = typeof user.profile.exp === 'number' ? user.profile.exp : user.expires_at;
+  return { sub: user.profile.sub, email: user.profile.email ?? '', role, accessToken: idToken, expiresAt, authMode: 'cognito' };
 }
 
 export async function finishCognitoSignIn(): Promise<AuthSession> {

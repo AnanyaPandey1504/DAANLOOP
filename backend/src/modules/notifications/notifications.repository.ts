@@ -17,10 +17,23 @@ export interface NotificationPage {
   lastEvaluatedKey?: Record<string, unknown>;
 }
 
+const NOTIFICATION_TTL_SECONDS = 90 * 24 * 60 * 60;
+
+function isConditionalCancellation(err: TransactionCanceledException): boolean {
+  const reasons = err.CancellationReasons;
+  if (!Array.isArray(reasons) || reasons.length === 0) {
+    return true;
+  }
+  return reasons.some((reason) => reason.Code === 'ConditionalCheckFailed');
+}
+
 export class NotificationsRepository {
   /**
-   * Atomically writes a deduplication lock (`DEDUP#${eventId}`) and the
-   * chronological notification (`${createdAt}#${notificationId}`) for a recipient.
+   * Atomically writes a deduplication lock in a separate logical partition
+   * (`recipientUserId = DEDUP#${userId}`, `sk = ${eventId}`) and the chronological
+   * notification (`recipientUserId = ${userId}`, `sk = ${createdAt}#${notificationId}`).
+   * Keeping dedup locks out of the user's partition prevents `DEDUP#` sort keys from
+   * crowding out real notifications on descending paginated queries.
    * Returns true if created, false if already processed (idempotent no-op).
    */
   async createNotificationIdempotent(
@@ -29,6 +42,7 @@ export class NotificationsRepository {
   ): Promise<boolean> {
     const tableName = requireEnv('NOTIFICATIONS_TABLE');
     const client = getDynamoDbClient();
+    const ttl = Math.floor(Date.now() / 1000) + NOTIFICATION_TTL_SECONDS;
 
     try {
       await client.send(
@@ -38,10 +52,11 @@ export class NotificationsRepository {
               Put: {
                 TableName: tableName,
                 Item: {
-                  recipientUserId: record.recipientUserId,
-                  sk: `DEDUP#${eventId}`,
+                  recipientUserId: `DEDUP#${record.recipientUserId}`,
+                  sk: eventId,
                   deduplicationKey: record.deduplicationKey,
                   createdAt: record.createdAt,
+                  ttl,
                 },
                 ConditionExpression:
                   'attribute_not_exists(recipientUserId) AND attribute_not_exists(sk)',
@@ -50,7 +65,10 @@ export class NotificationsRepository {
             {
               Put: {
                 TableName: tableName,
-                Item: record,
+                Item: {
+                  ...record,
+                  ttl,
+                },
                 ConditionExpression:
                   'attribute_not_exists(recipientUserId) AND attribute_not_exists(sk)',
               },
@@ -60,7 +78,7 @@ export class NotificationsRepository {
       );
       return true;
     } catch (err) {
-      if (err instanceof TransactionCanceledException) {
+      if (err instanceof TransactionCanceledException && isConditionalCancellation(err)) {
         return false;
       }
       throw err;

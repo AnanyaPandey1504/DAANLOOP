@@ -1,4 +1,6 @@
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? '/v1' : 'http://localhost:3001/v1');
+import { clearSession } from './auth';
+
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/v1').replace(/\/+$/, '');
 
 export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -53,6 +55,12 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   const payload = await response.json().catch(() => null);
 
   if (!response.ok) {
+    if (response.status === 401 && requestHeaders.Authorization) {
+      clearSession();
+      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.location.assign('/login');
+      }
+    }
     throw new ApiError(
       response.status,
       payload?.error?.code ?? 'REQUEST_FAILED',

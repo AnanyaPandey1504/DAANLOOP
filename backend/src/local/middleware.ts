@@ -12,8 +12,15 @@ export function createLocalApi(enableDemoStaff: boolean, databasePath: string) {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (!url.pathname.startsWith('/v1/')) return next();
     void (async () => {
-      if (req.headers['sec-fetch-site'] === 'cross-site' ||
-        (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) {
+      let crossOrigin = req.headers['sec-fetch-site'] === 'cross-site';
+      if (!crossOrigin && req.headers.origin) {
+        try {
+          crossOrigin = new URL(req.headers.origin).host !== req.headers.host;
+        } catch {
+          crossOrigin = true;
+        }
+      }
+      if (crossOrigin) {
         return fail(403, 'Cross-origin requests are unavailable on the local API.');
       }
       const ctx = new LocalRequest(req, res, url);
@@ -29,7 +36,7 @@ export function createLocalApi(enableDemoStaff: boolean, databasePath: string) {
       }
       const result = await database.transaction(async () => {
         const audits = database.table<AuditLogEntry>('AuditLogs');
-        const donations = createDonations(database, audits);
+        const donations = createDonations(database, audits, enableDemoStaff);
         if (ctx.method === 'GET' && ctx.parts[0] === 'health') return { status: 'ok', storage: 'sqlite' };
         const existingAuditIds = new Set(audits.keys());
         const data = await donations.handle(ctx);

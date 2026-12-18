@@ -5,8 +5,10 @@ export type DonationReceipt = { donationId: string; trackingToken: string; submi
 export type Draft = { donationId: string; draftSecret?: string };
 const draftHeaders = (draft: Draft) => draft.draftSecret ? { 'X-Donation-Draft': draft.draftSecret } : undefined;
 
+export type PublicDropPoint = Pick<DropLocation, 'locationId' | 'locationName' | 'active'> & { qrReference?: string };
+
 export function listDropPoints(signal?: AbortSignal) {
-  return apiFetch<Pick<DropLocation, 'locationId' | 'locationName' | 'active' | 'qrReference'>[]>('/locations', { signal });
+  return apiFetch<PublicDropPoint[]>('/locations', { signal });
 }
 
 export function resolveDropPoint(reference: string, signal?: AbortSignal) {

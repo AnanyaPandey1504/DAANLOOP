@@ -195,22 +195,37 @@ export class NotificationEventsService {
 
       case 'DELIVERY_CONFIRMED':
       case 'DELIVERY_DISCREPANCY_REPORTED': {
-        if (!this.adminRecipientResolver) {
-          return [];
-        }
-        const adminIds = await this.adminRecipientResolver.getAdminUserIds();
         const isDiscrepancy = eventType === 'DELIVERY_DISCREPANCY_REPORTED';
-        return adminIds.map((userId) => ({
-          userId,
-          role: 'ADMIN',
-          title: isDiscrepancy
-            ? 'Delivery Discrepancy Reported'
-            : 'Delivery Confirmed',
-          message: isDiscrepancy
-            ? `NGO reported a discrepancy for delivery ${entityId}.`
-            : `NGO confirmed receipt of delivery ${entityId}.`,
-          relatedEntityType: 'DELIVERY',
-        }));
+        const recipients: ResolvedRecipient[] = [];
+        if (this.adminRecipientResolver) {
+          const adminIds = await this.adminRecipientResolver.getAdminUserIds();
+          recipients.push(
+            ...adminIds.map((userId): ResolvedRecipient => ({
+              userId,
+              role: 'ADMIN',
+              title: isDiscrepancy
+                ? 'Delivery Discrepancy Reported'
+                : 'Delivery Confirmed',
+              message: isDiscrepancy
+                ? `NGO reported a discrepancy for delivery ${entityId}.`
+                : `NGO confirmed receipt of delivery ${entityId}.`,
+              relatedEntityType: 'DELIVERY',
+            }))
+          );
+        }
+        if (!isDiscrepancy) {
+          const delivery = await this.deliveriesRepository.getDeliveryById(entityId);
+          if (delivery?.assignedVolunteerId) {
+            recipients.push({
+              userId: delivery.assignedVolunteerId,
+              role: 'VOLUNTEER',
+              title: 'Delivery Confirmed',
+              message: `NGO confirmed receipt of delivery ${entityId}.`,
+              relatedEntityType: 'DELIVERY',
+            });
+          }
+        }
+        return recipients;
       }
     }
   }

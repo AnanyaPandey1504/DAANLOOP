@@ -4,7 +4,6 @@ import { Camera, MapPin } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { PortalShell } from '@/components/shared/PortalShell';
 import { Button } from '@/components/ui/Button';
-import { DROP_LOCATIONS } from '@/lib/constants';
 import { listDropPoints } from './donation-api';
 
 function referenceFromCode(value: string): string | undefined {
@@ -107,10 +106,20 @@ export function ScanPage() {
         {locations.isPending && <p role="status">Loading locations…</p>}
         {locations.isError && <p role="alert" className="portal-error">Locations are temporarily unavailable.</p>}
         {locations.data?.length === 0 && <p className="text-pine-body">No drop points are accepting donations.</p>}
-        {locations.data?.map((location) => {
-          const point = DROP_LOCATIONS.find((row) => row.locationId === location.locationId);
-          return point && <Link key={location.locationId} className="flex items-center gap-3 rounded-lg border border-frost px-3 py-2 font-semibold hover:bg-snow" to={'/donate/' + (location.qrReference ?? point.qrReference)}><MapPin size={17} className="text-verified" /> {location.locationName}<span className="ml-auto font-mono text-xs text-frost-muted">{location.locationId}</span></Link>;
-        })}
+        {locations.data?.map((location) => (
+          location.qrReference ? (
+            <Link key={location.locationId} className="flex items-center gap-3 rounded-lg border border-frost px-3 py-2 font-semibold hover:bg-snow" to={'/donate/' + encodeURIComponent(location.qrReference)}>
+              <MapPin size={17} className="text-verified" /> {location.locationName}
+              <span className="ml-auto font-mono text-xs text-frost-muted">{location.locationId}</span>
+            </Link>
+          ) : (
+            <div key={location.locationId} className="flex items-center gap-3 rounded-lg border border-frost px-3 py-2 text-sm">
+              <MapPin size={17} className="text-verified" />
+              <span className="font-semibold">{location.locationName}</span>
+              <span className="ml-auto font-mono text-xs text-frost-muted">{location.locationId} · Scan QR at bin</span>
+            </div>
+          )
+        ))}
       </section>
     </div>
   </PortalShell>;

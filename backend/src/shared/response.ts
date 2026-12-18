@@ -2,13 +2,25 @@ import type { APIGatewayProxyResult } from 'aws-lambda';
 import { ZodError } from 'zod';
 import { AppError, ValidationError } from './errors';
 
-const DEFAULT_HEADERS: Record<string, string> = {
-  'Content-Type': 'application/json',
-  'Cache-Control': 'no-store',
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key,X-Donation-Draft',
-  'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
-};
+function responseHeaders(): Record<string, string> {
+  const origin = process.env.ALLOWED_ORIGIN?.trim();
+  return {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+    ...(origin
+      ? {
+          'Access-Control-Allow-Origin': origin,
+          Vary: 'Origin',
+        }
+      : {}),
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key,X-Donation-Draft',
+    'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
+  };
+}
 
 export interface SuccessEnvelope<T> {
   data: T;
@@ -34,7 +46,7 @@ export function successResponse<T>(
   const body: SuccessEnvelope<T> = meta ? { data, meta } : { data };
   return {
     statusCode,
-    headers: DEFAULT_HEADERS,
+    headers: responseHeaders(),
     body: JSON.stringify(body),
   };
 }
@@ -54,7 +66,7 @@ export function errorResponse(err: unknown): APIGatewayProxyResult {
     };
     return {
       statusCode: err.statusCode,
-      headers: DEFAULT_HEADERS,
+      headers: responseHeaders(),
       body: JSON.stringify(body),
     };
   }
@@ -68,7 +80,7 @@ export function errorResponse(err: unknown): APIGatewayProxyResult {
   };
   return {
     statusCode: 500,
-    headers: DEFAULT_HEADERS,
+    headers: responseHeaders(),
     body: JSON.stringify(body),
   };
 }

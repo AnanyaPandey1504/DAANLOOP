@@ -2,9 +2,10 @@ import { z } from 'zod';
 
 const envSchema = z.object({
   AWS_REGION: z.string().min(1).default('ap-south-1'),
+  ALLOWED_ORIGIN: z.string().min(1).optional(),
   EVENT_BUS_NAME: z.string().min(1).optional(),
   S3_PHOTOS_BUCKET: z.string().min(1).optional(),
-  TOKEN_PEPPER: z.string().min(1).optional(),
+  TOKEN_PEPPER_SECRET_ARN: z.string().min(1).optional(),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
