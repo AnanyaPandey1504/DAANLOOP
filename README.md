@@ -28,6 +28,31 @@ Donors scan a location-bound QR code, declare items, attach a mandatory photogra
 
 ---
 
+## Run the local workflow
+
+Use Node.js 22 or newer, install the workspace dependencies, and ensure ImageMagick's `convert` command is available for server-side photo processing.
+
+```sh
+npm install
+cd frontend
+VITE_ENABLE_DEMO_AUTH=true npm run dev
+```
+
+Open the URL printed by Vite (normally `http://localhost:5173`). Leave `VITE_API_BASE_URL` unset to use the same-origin local API. Staff sign-in at `/login` offers Volunteer, Admin and NGO demo roles on loopback. All roles share the dev server's in-memory inventory, requests and deliveries. Restarting Vite clears them, along with donations, photos and tracking tokens.
+
+1. Open a drop point on the landing page. Declare four blankets, attach a JPEG/PNG/WebP photo, and submit. Copy the Donation ID and private tracking token and check them at `/track`.
+2. Sign in as the demo volunteer. Select the matching drop point, view the sanitized photo, create a batch, assign it, collect it, and verify the usable items.
+3. Sign in as the demo NGO. Browse the now-available stock, then request two blankets.
+4. Sign in as the demo admin. Approve the request and assign the delivery to the demo volunteer.
+5. As the demo volunteer, confirm pickup and dispatch. As the demo NGO, open **Deliveries** and confirm receipt. If an item is missing, reduce the received quantity and enter a discrepancy note.
+6. Track the donation again with the original receipt to see its verification status.
+
+For a QR code, open **Admin → Directory → Drop points → Show QR**. By default it points to the current browser origin. For a phone on the same network, start Vite with `-- --host 0.0.0.0` and set `VITE_DONATION_QR_ORIGIN` to the laptop's reachable LAN origin, including the Vite port. Open the admin portal through localhost to access demo sign-in.
+
+From the repository root, run `npm run test:local` to check the HTTP workflow, authorization, photo sanitization and duplicate-safe operations. The AWS architecture below describes the deployment target. The local workflow uses a Vite middleware and in-memory storage.
+
+---
+
 ## Architecture
 
 ```mermaid

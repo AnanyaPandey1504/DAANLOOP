@@ -1,9 +1,10 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/v1';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? '/v1' : 'http://localhost:3001/v1');
 
 export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   token?: string;
   idempotencyKey?: string;
+  envelope?: boolean;
 }
 
 export class ApiError extends Error {
@@ -19,18 +20,24 @@ export class ApiError extends Error {
 }
 
 export function generateIdempotencyKey(): string {
-  return crypto.randomUUID();
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  // Phones opening a QR link over LAN HTTP still have getRandomValues.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { body, token, idempotencyKey, headers, ...rest } = options;
+  const { body, token, idempotencyKey, envelope, headers, ...rest } = options;
 
   const requestHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(headers as Record<string, string> | undefined),
   };
 
-  if (token) {
+  if (token && (!token.startsWith('local-demo-') || API_BASE_URL === '/v1')) {
     requestHeaders.Authorization = `Bearer ${token}`;
   }
   if (idempotencyKey) {
@@ -54,5 +61,5 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     );
   }
 
-  return (payload?.data ?? payload) as T;
+  return (envelope ? payload : payload?.data ?? payload) as T;
 }

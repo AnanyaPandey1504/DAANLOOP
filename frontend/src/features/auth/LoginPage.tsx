@@ -1,79 +1,39 @@
-import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ShieldCheck } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { authProvider, isDemoAuthEnabled } from '@/lib/auth-provider';
+import type { StaffRole } from '@/lib/auth';
+import { PortalShell } from '@/components/shared/PortalShell';
+import { Button } from '@/components/ui/Button';
+
+const choices: { role: StaffRole; label: string; description: string }[] = [
+  { role: 'VOLUNTEER', label: 'Volunteer', description: 'Collect and verify donations.' },
+  { role: 'NGO', label: 'NGO', description: 'Request clothes and confirm delivery.' },
+  { role: 'ADMIN', label: 'Admin', description: 'Review requests and assign deliveries.' },
+];
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const [error, setError] = useState<string | null>(null);
-
-  const roleHint = searchParams.get('role');
-  const demoEnabled = isDemoAuthEnabled();
-
-  const handleDemoNgoLogin = () => {
-    setError(null);
-    try {
-      if (!authProvider.loginDemoNgo) {
-        throw new Error('Demo login is not available.');
-      }
-      authProvider.loginDemoNgo();
-      navigate('/ngo', { replace: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to start demo session.');
-    }
-  };
-
+  const client = useQueryClient();
+  const [params] = useSearchParams();
+  const preferred = params.get('role')?.toUpperCase();
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f4f7fb] px-4 py-12">
-      <div className="w-full max-w-md space-y-6 rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900">Staff &amp; NGO Sign In</h1>
-          <p className="text-sm text-slate-600">
-            {roleHint === 'ngo'
-              ? 'Sign in to access the Partner NGO Portal.'
-              : 'Amazon Cognito authentication for Volunteers, Partner NGOs, and Campus Administrators.'}
-          </p>
+    <PortalShell section="Sign in">
+      <section className="portal-panel mx-auto max-w-xl space-y-5">
+        <div>
+          <h1 className="portal-title">Staff &amp; NGO sign in</h1>
+          <p className="mt-2 text-pine-body">{isDemoAuthEnabled() ? 'Choose a demo role to use the local workspace.' : 'Cognito sign-in will appear here when the team connects the user pool.'}</p>
         </div>
-
-        {error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
-            {error}
-          </div>
-        )}
-
-        {demoEnabled ? (
-          <div className="space-y-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-amber-800">
-              Local Development Mode
-            </p>
-            <p className="text-sm text-amber-900">
-              Demo authentication is enabled locally. No AWS Cognito credentials are required.
-            </p>
-            <Button
-              variant="primary"
-              className="w-full"
-              onClick={handleDemoNgoLogin}
-            >
-              Continue as Demo NGO
-            </Button>
-          </div>
-        ) : (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-sm text-slate-600">
-            Amazon Cognito Hosted UI sign-in will be enabled here once User Pool configuration is connected.
-          </div>
-        )}
-
-        <div className="text-center">
-          <Link to="/" className="text-sm font-medium text-sky-700 hover:text-sky-800">
-            Back to Home
-          </Link>
-        </div>
-      </div>
-    </div>
+        {isDemoAuthEnabled() && <ul className="grid gap-3">
+          {choices.map(({ role, label, description }) => <li key={role} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-frost bg-snow p-3">
+            <p className="text-sm text-pine-body">{description}</p>
+            <Button variant={role === preferred ? 'pine' : 'secondary'} onClick={() => {
+              client.clear();
+              authProvider.loginDemo?.(role);
+              navigate('/' + role.toLowerCase(), { replace: true });
+            }}>Continue as Demo {label}</Button>
+          </li>)}
+        </ul>}
+      </section>
+    </PortalShell>
   );
 }
