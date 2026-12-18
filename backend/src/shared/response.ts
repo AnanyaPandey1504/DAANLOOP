@@ -2,7 +2,7 @@ import type { APIGatewayProxyResult } from 'aws-lambda';
 import { ZodError } from 'zod';
 import { AppError, ValidationError } from './errors';
 
-function responseHeaders(): Record<string, string> {
+export function responseHeaders(): Record<string, string> {
   const origin = process.env.ALLOWED_ORIGIN?.trim();
   return {
     'Content-Type': 'application/json',

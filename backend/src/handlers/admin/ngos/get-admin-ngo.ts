@@ -5,7 +5,6 @@ import { validateWithSchema } from '../../../shared/validation';
 import { AdminNgosRepository } from '../../../modules/admin/ngos/admin-ngos.repository';
 import { adminNgoIdParamSchema } from '../../../modules/admin/ngos/admin-ngos.schema';
 import { AdminNgosService } from '../../../modules/admin/ngos/admin-ngos.service';
-
 import { CognitoDirectory } from '../../../modules/admin/directory/cognito-directory';
 
 const adminNgosService = new AdminNgosService(new AdminNgosRepository(), new CognitoDirectory());

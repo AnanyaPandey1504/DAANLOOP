@@ -1,9 +1,8 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { requireRole } from '../../shared/auth';
 import { successResponse, errorResponse } from '../../shared/response';
-import { parseJsonBody, validateWithSchema } from '../../shared/validation';
-import { requireIdempotencyKey } from '../../shared/idempotency';
-import { deliveryIdParamSchema, reportDiscrepancyBodySchema } from '../../modules/deliveries/deliveries.schema';
+import { validateWithSchema } from '../../shared/validation';
+import { deliveryIdParamSchema } from '../../modules/deliveries/deliveries.schema';
 import { transitionDelivery } from '../../modules/deliveries/atomic-delivery';
 import { deliveryView } from '../../modules/deliveries/delivery-view';
 
@@ -11,8 +10,7 @@ export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayPr
   try {
     const auth = requireRole(event, ['VOLUNTEER']);
     const { id } = validateWithSchema(deliveryIdParamSchema, event.pathParameters ?? {}, 'Invalid path parameters');
-    const input = {};
-    const delivery = await transitionDelivery('pickup', auth.userId, id, input);
+    const delivery = await transitionDelivery('pickup', auth.userId, id, {});
     return successResponse(deliveryView(delivery));
   } catch (error) {
     return errorResponse(error);

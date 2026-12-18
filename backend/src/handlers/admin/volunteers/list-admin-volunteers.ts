@@ -5,7 +5,6 @@ import { validateWithSchema } from '../../../shared/validation';
 import { AdminVolunteersRepository } from '../../../modules/admin/volunteers/admin-volunteers.repository';
 import { listAdminVolunteersQuerySchema } from '../../../modules/admin/volunteers/admin-volunteers.schema';
 import { AdminVolunteersService } from '../../../modules/admin/volunteers/admin-volunteers.service';
-
 import { CognitoDirectory } from '../../../modules/admin/directory/cognito-directory';
 import { DynamoDBCollectionRepository } from '../../../repositories/dynamodbCollectionRepository';
 

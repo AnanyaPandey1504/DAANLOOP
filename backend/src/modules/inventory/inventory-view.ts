@@ -2,7 +2,7 @@ import type { InventoryRecord } from '../../repositories/inventoryRepository';
 import { clothingCategorySchema } from '../donations/donation.schema';
 import { canonicalCategory } from './stock-mutations';
 
-const fields = { AVAILABLE: 'available', RESERVED: 'reserved', PICKED_UP: 'pickedUp', IN_TRANSIT: 'inTransit', DELIVERED: 'delivered', MISSING: 'missing' } as const;
+const fields = { AVAILABLE: 'available', RESERVED: 'reserved', PICKED_UP: 'pickedUp', IN_TRANSIT: 'inTransit', DELIVERED: 'delivered', MISSING: 'missing', DISCREPANCY: 'missing' } as const;
 type Counts = Record<typeof fields[keyof typeof fields], number>;
 const empty = (): Counts => ({ available: 0, reserved: 0, pickedUp: 0, inTransit: 0, delivered: 0, missing: 0 });
 

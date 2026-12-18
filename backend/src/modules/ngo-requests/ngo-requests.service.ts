@@ -1,7 +1,15 @@
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
-import { buildAuditLogItem } from '../../shared/audit';
+import {
+  buildAuditLogItem,
+  writeAuditLogSafely,
+  type AuditLogsRepository,
+} from '../../shared/audit';
 import { ConflictError, NotFoundError, ValidationError } from '../../shared/errors';
+import {
+  publishDomainEventSafely,
+  type EventPublisher,
+} from '../../shared/event-publisher';
 import type { InventoryReadService } from '../inventory/inventory.interface';
 import type {
   CreateNgoRequestInput,
@@ -45,7 +53,9 @@ function encodeCursor(key: Record<string, unknown>): string {
 export class NgoRequestsService {
   constructor(
     private readonly repository: NgoRequestsRepository,
-    private readonly inventoryService: InventoryReadService
+    private readonly inventoryService: InventoryReadService,
+    private readonly eventPublisher?: EventPublisher,
+    private readonly auditLogsRepository?: AuditLogsRepository
   ) {}
 
   async createRequest(
@@ -78,7 +88,12 @@ export class NgoRequestsService {
 
     await this.repository.createRequest(record);
 
-    // Audit record built using shared helper; DynamoDB persistence is pending team coordination.
+    await publishDomainEventSafely(this.eventPublisher, {
+      detailType: 'NGO_REQUEST_SUBMITTED',
+      entityId: record.requestId,
+      occurredAt: now,
+    });
+
     const auditLog = buildAuditLogItem({
       entityType: 'NGO_REQUEST',
       entityId: record.requestId,
@@ -90,6 +105,7 @@ export class NgoRequestsService {
         itemCount: record.requestedItems.length,
       },
     });
+    await writeAuditLogSafely(this.auditLogsRepository, auditLog);
 
     return { request: record, auditLog };
   }
@@ -147,7 +163,6 @@ export class NgoRequestsService {
       cancelledAt
     );
 
-    // Audit record built using shared helper; DynamoDB persistence is pending team coordination.
     const auditLog = buildAuditLogItem({
       entityType: 'NGO_REQUEST',
       entityId: updated.requestId,
@@ -160,6 +175,7 @@ export class NgoRequestsService {
         cancelledAt,
       },
     });
+    await writeAuditLogSafely(this.auditLogsRepository, auditLog);
 
     return { request: updated, auditLog };
   }
