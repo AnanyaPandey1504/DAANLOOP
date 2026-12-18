@@ -345,30 +345,54 @@ export class DeliveriesService {
       );
     }
 
-    const approvedMap = new Map<string, number>();
-    for (const item of existing.approvedItems) {
-      approvedMap.set(item.category, item.quantity);
+    const reservedMap = new Map<string, number>();
+    for (const alloc of existing.reservedAllocations) {
+      const key = `${alloc.locationId}#${alloc.category}`;
+      if (reservedMap.has(key)) {
+        throw new ValidationError(
+          `Duplicate reserved allocation for ${alloc.locationId} / ${alloc.category}`
+        );
+      }
+      reservedMap.set(key, alloc.quantity);
     }
 
+    const seenKeys = new Set<string>();
     const discrepancyItems: DeliveryDiscrepancyItem[] = body.items.map((item) => {
-      const expected = approvedMap.get(item.category);
+      const key = `${item.locationId}#${item.category}`;
+      if (seenKeys.has(key)) {
+        throw new ValidationError(
+          `Duplicate discrepancy item for ${item.locationId} / ${item.category}`
+        );
+      }
+      seenKeys.add(key);
+
+      const expected = reservedMap.get(key);
       if (expected === undefined) {
         throw new ValidationError(
-          `Category ${item.category} is not part of this delivery`
+          `Allocation ${item.locationId} / ${item.category} is not part of this delivery`
         );
       }
-      if (item.receivedQuantity > expected) {
+      if (item.receivedQuantity + item.missingQuantity !== expected) {
         throw new ValidationError(
-          `Received quantity (${item.receivedQuantity}) for ${item.category} cannot exceed approved quantity (${expected})`
+          `Received (${item.receivedQuantity}) + missing (${item.missingQuantity}) must equal expected (${expected}) for ${item.locationId} / ${item.category}`
         );
       }
+
       return {
+        locationId: item.locationId,
         category: item.category,
         expectedQuantity: expected,
         receivedQuantity: item.receivedQuantity,
+        missingQuantity: item.missingQuantity,
         ...(item.notes ? { notes: item.notes } : {}),
       };
     });
+
+    if (seenKeys.size !== reservedMap.size) {
+      throw new ValidationError(
+        'Every reserved allocation must be accounted for in discrepancy items'
+      );
+    }
 
     const now = new Date().toISOString();
     const updated = await this.deliveriesRepository.markDiscrepancy(

@@ -2,17 +2,20 @@ import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { requireRole } from '../../shared/auth';
 import { errorResponse, successResponse } from '../../shared/response';
 import { parseJsonBody, validateWithSchema } from '../../shared/validation';
+import { DynamoDBInventoryRepository } from '../../repositories/dynamodbInventoryRepository';
+import { InventoryService } from '../../services/inventoryService';
 import { NgoRequestsRepository } from '../../modules/ngo-requests/ngo-requests.repository';
 import {
   approveNgoRequestBodySchema,
   approveNgoRequestParamSchema,
 } from '../../modules/admin-requests/admin-requests.schema';
 import { AdminRequestsService } from '../../modules/admin-requests/admin-requests.service';
+import { InventoryReservationAdapter } from '../../modules/admin-requests/inventory-reservation.adapter';
 
-// InventoryReservationService is intentionally omitted until Member 2's
-// backend/src/services/inventoryService.ts is merged into this branch.
+const inventoryService = new InventoryService(new DynamoDBInventoryRepository());
 const adminRequestsService = new AdminRequestsService(
-  new NgoRequestsRepository()
+  new NgoRequestsRepository(),
+  new InventoryReservationAdapter(inventoryService)
 );
 
 /**

@@ -13,9 +13,11 @@ export type DeliveryStatus =
   | 'DISCREPANCY';
 
 export interface DeliveryDiscrepancyItem {
+  locationId: string;
   category: string;
   expectedQuantity: number;
   receivedQuantity: number;
+  missingQuantity: number;
   notes?: string;
 }
 

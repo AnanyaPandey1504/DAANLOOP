@@ -33,11 +33,16 @@ export const listDeliveriesQuerySchema = z.object({
 });
 
 const discrepancyItemSchema = z.object({
+  locationId: z.string().trim().min(1, 'Location ID is required'),
   category: z.string().trim().min(1, 'Category is required'),
   receivedQuantity: z
     .number()
     .int('Received quantity must be an integer')
     .min(0, 'Received quantity cannot be negative'),
+  missingQuantity: z
+    .number()
+    .int('Missing quantity must be an integer')
+    .min(0, 'Missing quantity cannot be negative'),
   notes: z.string().trim().max(300).optional(),
 });
 
@@ -52,7 +57,21 @@ export const reportDiscrepancyBodySchema = z
       .array(discrepancyItemSchema)
       .min(1, 'At least one discrepancy item is required'),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    const seen = new Set<string>();
+    data.items.forEach((item, index) => {
+      const key = `${item.locationId}#${item.category}`;
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate discrepancy item for ${item.locationId} / ${item.category}`,
+          path: ['items', index],
+        });
+      }
+      seen.add(key);
+    });
+  });
 
 export type ListDeliveriesQuery = z.infer<typeof listDeliveriesQuerySchema>;
 export type ReportDiscrepancyBody = z.infer<typeof reportDiscrepancyBodySchema>;
