@@ -30,3 +30,10 @@ export const dynamoDBDocumentClient =
 
 export { dynamoDBClient };
 
+
+/** Require a local emulator before running schema setup or destructive test scripts. */
+export function requireLocalDynamoDB(): void {
+  if (!endpoint || !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(endpoint).hostname)) {
+    throw new Error('Set DYNAMODB_ENDPOINT to a localhost DynamoDB Local instance.');
+  }
+}

@@ -1,5 +1,6 @@
 
 import { canonicalJson } from '../shared/canonical-json';
+import { ConflictError, NotFoundError, ValidationError } from '../shared/errors';
 import type { DonationInspections } from '../validators/donation-inspections';
 import { summarizeInspections } from '../validators/donation-inspections';
 
@@ -37,6 +38,9 @@ export class CollectionService {
     actor?: BatchActor
   ): Promise<CollectionBatch> {
     const donations: Donation[] = [];
+    if (input.donationIds.length < 1 || input.donationIds.length > 80 || new Set(input.donationIds).size !== input.donationIds.length) {
+      throw new ValidationError('Choose between 1 and 80 unique donations.');
+    }
 
     for (const donationId of input.donationIds) {
       const donation =
@@ -100,6 +104,17 @@ export class CollectionService {
     }
 
     return batch;
+  }
+
+  async cancelBatch(batchId: string, actor?: BatchActor): Promise<CollectionBatch> {
+    const batch = await this.collectionRepository.getBatch(batchId);
+    if (!batch) throw new NotFoundError('Collection batch not found.');
+    if (batch.status !== 'CREATED' && batch.status !== 'ASSIGNED') {
+      throw new ConflictError('Only uncollected batches can be cancelled.');
+    }
+    const cancelled = await this.collectionRepository.cancelBatch(batchId, actor);
+    if (!cancelled) throw new ConflictError('Batch status changed. Refresh and try again.');
+    return cancelled;
   }
 
   /**
@@ -184,6 +199,13 @@ export class CollectionService {
       );
     }
 
+    if (operationKey && batch.verification?.operationKey === operationKey) {
+      if (canonicalJson(batch.verification.inspections ?? batch.verification.items) !== canonicalJson(inspections ?? input.items)) {
+        throw new ConflictError('Idempotency key conflict');
+      }
+      return batch;
+    }
+
     if (batch.status !== "COLLECTED") {
       throw new Error(
         "Only collected batches can be verified"
@@ -222,6 +244,10 @@ export class CollectionService {
     const submittedCategories = new Set<string>();
 
     for (const item of input.items) {
+      if (submittedCategories.has(item.category)) throw new ValidationError('Duplicate verification category: ' + item.category);
+      if (![item.declaredQuantity, item.usableQuantity, item.rejectedQuantity].every((quantity) => Number.isSafeInteger(quantity) && quantity >= 0)) {
+        throw new ValidationError('Verification quantities must be nonnegative integers.');
+      }
       submittedCategories.add(item.category);
 
       const declared =

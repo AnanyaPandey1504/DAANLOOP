@@ -26,7 +26,7 @@ export const notificationEventTypeSchema = z.enum(NOTIFICATION_EVENT_TYPES);
 export const domainNotificationEventDetailSchema = z.object({
   entityId: z.string().trim().min(1, 'entityId is required'),
   occurredAt: z.string().trim().optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type ListNotificationsQuery = z.infer<typeof listNotificationsQuerySchema>;

@@ -107,6 +107,14 @@
     },
     {
       "method": "POST",
+      "path": "/v1/collection-batches/{id}/cancel",
+      "handler": "handlers/volunteers/index.cancelBatch",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/v1/collection-batches/{id}/collect",
       "handler": "handlers/volunteers/index.collectBatch",
       "roles": [

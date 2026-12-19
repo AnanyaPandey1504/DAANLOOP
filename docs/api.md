@@ -186,6 +186,7 @@ Tracks an anonymous donation using its private token (body-only; never logged).
 | `GET` | `/v1/volunteers/donations/{id}` | Donation details + short-lived presigned photo view URL |
 | `POST` | `/v1/collection-batches` | Create a collection batch for a `locationId` with `donationIds[]` |
 | `POST` | `/v1/collection-batches/{id}/assign` | Assign or claim a collection batch |
+| `POST` | `/v1/collection-batches/{id}/cancel` | Admin only; cancel an uncollected batch and release its donations |
 | `POST` | `/v1/collection-batches/{id}/collect` | Confirm physical collection (`COLLECTED`) |
 | `POST` | `/v1/collection-batches/{id}/verify` | Submit verified usable & rejected quantities (`Idempotency-Key` required) |
 

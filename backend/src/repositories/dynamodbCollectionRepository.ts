@@ -4,7 +4,7 @@ import type { CollectionBatch, CollectionBatchStatus, BatchVerification, Donatio
 import { getDynamoDbClient } from '../shared/dynamodb';
 import { requireEnv } from '../shared/env';
 import { buildAuditLogItem } from '../shared/audit';
-import { commitMutation, type TransactionItem } from '../shared/transactions';
+import { commitMutation, readOperation, type TransactionItem } from '../shared/transactions';
 import { scanRows } from '../shared/read-all';
 import { DonationRepository, donationTable } from '../modules/donations/donation.repository';
 import { stockWrites } from '../modules/inventory/stock-mutations';
@@ -66,6 +66,27 @@ export class DynamoDBCollectionRepository implements CollectionRepository, Donat
     }), updated);
   }
 
+  async cancelBatch(id: string, actor?: BatchActor) {
+    const before = await this.getBatch(id);
+    if (!before || (before.status !== 'CREATED' && before.status !== 'ASSIGNED')) return null;
+    const updated: CollectionBatch = { ...before, status: 'CANCELLED', updatedAt: new Date().toISOString() };
+    const writes: TransactionItem[] = [
+      this.batchWrite(updated, before.status),
+      ...before.donationIds.map((donationId) => ({ Update: {
+        TableName: donationTable(), Key: { donationId },
+        UpdateExpression: 'REMOVE collectionBatchId',
+        ConditionExpression: 'collectionBatchId = :batch AND #s = :pending',
+        ExpressionAttributeNames: { '#s': 'status' },
+        ExpressionAttributeValues: { ':batch': id, ':pending': 'PENDING_COLLECTION' },
+      } })),
+    ];
+    return commitMutation(writes, buildAuditLogItem({
+      entityType: 'COLLECTION_BATCH', entityId: id, action: 'BATCH_CANCELLED',
+      actorId: actor?.actorId ?? 'system', actorRole: actor?.actorRole ?? 'SYSTEM',
+      metadata: { volunteerId: before.assignedVolunteerId },
+    }), updated);
+  }
+
   async updateBatchStatus(id: string, expected: CollectionBatchStatus, status: CollectionBatchStatus, actor?: BatchActor) {
     const before = await this.getBatch(id);
     if (!before || before.status !== expected) return null;
@@ -93,8 +114,16 @@ export class DynamoDBCollectionRepository implements CollectionRepository, Donat
   }
 
   async saveVerification(id: string, expected: CollectionBatchStatus, verification: BatchVerification, status: CollectionBatchStatus, actor?: BatchActor) {
+    const auditActorId = actor?.actorId ?? verification.volunteerId;
+    const auditActorRole = actor?.actorRole ?? 'VOLUNTEER';
+    const operation = verification.operationKey ? {
+      actorId: auditActorId, operation: 'BATCH_VERIFY#' + id,
+      key: verification.operationKey, input: verification.inspections ?? verification.items,
+    } : undefined;
     const before = await this.getBatch(id);
-    if (!before || before.status !== expected) return null;
+    if (!before || before.status !== expected) {
+      return operation ? await readOperation<CollectionBatch>(operation) ?? null : null;
+    }
     const updated: CollectionBatch = { ...before, status, verification, updatedAt: verification.verifiedAt };
     const writes = [
       this.batchWrite(updated, expected),
@@ -124,12 +153,10 @@ export class DynamoDBCollectionRepository implements CollectionRepository, Donat
         },
       } });
     }
-    const auditActorId = actor?.actorId ?? verification.volunteerId;
-    const auditActorRole = actor?.actorRole ?? 'VOLUNTEER';
     return commitMutation(writes, buildAuditLogItem({
       entityType: 'COLLECTION_BATCH', entityId: id, action: 'BATCH_VERIFIED',
       actorId: auditActorId, actorRole: auditActorRole, metadata: { items: verification.items },
-    }), updated, verification.operationKey ? { actorId: auditActorId, operation: 'BATCH_VERIFY#' + id, key: verification.operationKey, input: verification.inspections ?? verification.items } : undefined);
+    }), updated, operation);
   }
 
   async getBatchesByVolunteer(volunteerId: string) {

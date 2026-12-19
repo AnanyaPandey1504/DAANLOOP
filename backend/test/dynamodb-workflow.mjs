@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import { DynamoDBClient, CreateTableCommand, DeleteTableCommand } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, PutCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
 const require = createRequire(import.meta.url);
 const endpoint = process.env.DYNAMODB_ENDPOINT;
@@ -69,16 +69,58 @@ try {
 
   const collectionRepository = new DynamoDBCollectionRepository();
   const collection = new CollectionService(collectionRepository, collectionRepository);
-  const batch = await collection.createBatch({ locationId: location.locationId, donationIds: [id] });
-  await assert.rejects(() => collection.createBatch({ locationId: location.locationId, donationIds: [id] }));
+  const collectionInput = { locationId: location.locationId, donationIds: [id] };
+  const attempts = await Promise.allSettled([collection.createBatch(collectionInput), collection.createBatch(collectionInput)]);
+  assert.equal(attempts.filter((result) => result.status === 'fulfilled').length, 1);
+  const cancelledBatch = attempts.find((result) => result.status === 'fulfilled').value;
+  await collection.assignBatch(cancelledBatch.batchId, { volunteerId: 'volunteer-1' });
+  const adminActor = { actorId: 'admin-1', actorRole: 'ADMIN' };
+  assert.equal((await collection.cancelBatch(cancelledBatch.batchId, adminActor)).status, 'CANCELLED');
+  assert.equal((await donations.get(id)).collectionBatchId, undefined);
+  assert.equal((await donations.get(id)).status, 'PENDING_COLLECTION');
+  await assert.rejects(() => collection.cancelBatch(cancelledBatch.batchId, adminActor));
+  const secondId = 'D-AAAABBBB';
+  await document.send(new PutCommand({ TableName: process.env.DONATIONS_TABLE, Item: {
+    donationId: secondId, locationId: location.locationId, locationName: location.locationName,
+    status: 'PENDING_COLLECTION', statusSubmittedAt: 'PENDING_COLLECTION#' + now,
+    declaredItems: [{ category: 'shirts', quantity: 1 }], createdAt: now,
+  } }));
+  const rollbackBatch = await collection.createBatch({ ...collectionInput, donationIds: [id, secondId] });
+  const changeClaim = (claim) => document.send(new UpdateCommand({
+    TableName: process.env.DONATIONS_TABLE, Key: { donationId: secondId },
+    UpdateExpression: 'SET collectionBatchId = :claim', ExpressionAttributeValues: { ':claim': claim },
+  }));
+  await changeClaim('different-batch');
+  await assert.rejects(() => collection.cancelBatch(rollbackBatch.batchId, adminActor));
+  assert.equal((await donations.get(id)).collectionBatchId, rollbackBatch.batchId);
+  assert.equal((await collectionRepository.getBatch(rollbackBatch.batchId)).status, 'CREATED');
+  await changeClaim(rollbackBatch.batchId);
+  assert.equal((await collection.cancelBatch(rollbackBatch.batchId, adminActor)).status, 'CANCELLED');
+  assert.equal((await donations.get(secondId)).collectionBatchId, undefined);
+  const auditRows = await document.send(new QueryCommand({ TableName: process.env.AUDIT_LOGS_TABLE,
+    KeyConditionExpression: 'entityKey = :key', ExpressionAttributeValues: { ':key': 'COLLECTION_BATCH#' + rollbackBatch.batchId },
+    ConsistentRead: true,
+  }));
+  assert.equal(auditRows.Items.filter((entry) => entry.action === 'BATCH_CANCELLED').length, 1);
+  const batch = await collection.createBatch(collectionInput);
+  await assert.rejects(() => collection.createBatch(collectionInput));
+  await assert.rejects(() => collection.createBatch({ ...collectionInput, donationIds: [secondId, id] }));
+  assert.equal((await donations.get(secondId)).collectionBatchId, undefined);
   await collection.assignBatch(batch.batchId, { volunteerId: 'volunteer-1' });
   await collection.collectBatch(batch.batchId, 'volunteer-1');
+  await assert.rejects(() => collection.cancelBatch(batch.batchId, adminActor));
+  assert.equal((await donations.get(id)).status, 'COLLECTED');
   const stock = new RealInventoryReadService();
   assert.equal(await stock.getAvailableStock('BLANKETS'), 0);
   const inspection = [{ donationId: id, items: [{ category: 'blankets', quantity: 4, rejected: 1, reason: 'Damaged' }] }];
   const verifyKey = randomUUID();
+  await Promise.all([
+    collection.verifyDonations(batch.batchId, 'volunteer-1', inspection, verifyKey),
+    collection.verifyDonations(batch.batchId, 'volunteer-1', inspection, verifyKey),
+  ]);
   await collection.verifyDonations(batch.batchId, 'volunteer-1', inspection, verifyKey);
-  await collection.verifyDonations(batch.batchId, 'volunteer-1', inspection, verifyKey);
+  await assert.rejects(() => collection.verifyDonations(batch.batchId, 'volunteer-1', [{ donationId: id, items: [{ category: 'blankets', quantity: 3, rejected: 2, reason: 'Damaged' }] }], verifyKey));
+  await assert.rejects(() => collection.cancelBatch(batch.batchId, adminActor));
   assert.equal(await stock.getAvailableStock('BLANKETS'), 4);
   assert.equal((await donations.get(id)).status, 'PARTIALLY_VERIFIED');
 

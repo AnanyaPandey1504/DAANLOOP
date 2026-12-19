@@ -77,6 +77,7 @@ async function checkWorkflow(base) {
   await api('/v1/donations/track', { body: { ...credentials, trackingToken: 'bad' }, status: 404 });
   const pending = await api('/v1/volunteers/pending-donations', volunteer);
   assert.ok(pending.some((row) => row.donationId === receipt.donationId));
+  assert.ok((await api('/v1/notifications', volunteer)).some((entry) => entry.eventType === 'DONATION_SUBMITTED' && entry.relatedEntityId === receipt.donationId));
   const photoPath = '/v1/volunteers/donations/' + receipt.donationId + '/photo';
   await api(photoPath, { ...ngo, status: 403 });
   const photo = await api(photoPath, volunteer);
@@ -84,15 +85,29 @@ async function checkWorkflow(base) {
   assert.equal(photo[0], 0xff);
   const getAvailable = async () => (await api('/v1/ngos/inventory', ngo)).find((row) => row.category === 'blankets').available;
   const initial = await getAvailable();
-  const batch = await api('/v1/collection-batches', { ...volunteer, body: { locationId: location.locationId, donationIds: [receipt.donationId] } });
+  const collectionInput = { locationId: location.locationId, donationIds: [receipt.donationId] };
+  const cancelledBatch = await api('/v1/collection-batches', { ...volunteer, body: collectionInput });
+  const cancelledPath = '/v1/collection-batches/' + cancelledBatch.id;
+  await api(cancelledPath + '/cancel', { ...volunteer, method: 'POST', status: 403 });
+  await api(cancelledPath + '/assign', { ...volunteer, method: 'POST' });
+  assert.ok((await api('/v1/notifications', volunteer)).some((entry) => entry.eventType === 'BATCH_ASSIGNED' && entry.relatedEntityId === cancelledBatch.id));
+  assert.equal((await api(cancelledPath + '/cancel', { ...roles, method: 'POST' })).status, 'CANCELLED');
+  await api(cancelledPath + '/cancel', { ...roles, method: 'POST', status: 409 });
+  assert.ok((await api('/v1/volunteers/pending-donations', volunteer)).some((row) => row.donationId === receipt.donationId));
+  assert.ok((await api('/v1/notifications', volunteer)).some((entry) => entry.eventType === 'BATCH_CANCELLED' && entry.relatedEntityId === cancelledBatch.id));
+  assert.equal(await getAvailable(), initial);
+  const batch = await api('/v1/collection-batches', { ...volunteer, body: collectionInput });
   const batchPath = '/v1/collection-batches/' + batch.id;
   await api(batchPath + '/assign', { ...volunteer, method: 'POST' });
   await api(batchPath + '/collect', { ...volunteer, method: 'POST' });
+  await api(batchPath + '/cancel', { ...roles, method: 'POST', status: 409 });
   assert.equal(await getAvailable(), initial);
   const verification = { ...volunteer, body: { donations: [{ donationId: receipt.donationId, items: [{ category: 'blankets', quantity: 2, rejected: 1, reason: 'damaged' }] }] }, headers: { 'Idempotency-Key': randomUUID() } };
   await Promise.all([api(batchPath + '/verify', verification), api(batchPath + '/verify', verification)]);
   assert.equal(await getAvailable(), initial + 2);
+  assert.ok((await api('/v1/notifications', roles)).some((entry) => entry.eventType === 'BATCH_VERIFIED' && entry.relatedEntityId === batch.id));
   assert.equal((await api('/v1/donations/track', { body: credentials })).status, 'PARTIALLY_VERIFIED');
+  await api(batchPath + '/cancel', { ...roles, method: 'POST', status: 409 });
   const requestBody = { requestedItems: [{ category: 'BLANKETS', quantity: 2 }] };
   const created = await api('/v1/ngos/requests', { ...ngo, body: requestBody, status: 201 });
   const candidate = await api('/v1/ngos/requests', { ...ngo, body: requestBody, status: 201 });
@@ -115,6 +130,7 @@ async function checkWorkflow(base) {
   await Promise.all([api(deliveryPath + '/confirm', confirm), api(deliveryPath + '/confirm', confirm)]);
   assert.equal((await api('/v1/ngos/requests/' + created.requestId, ngo)).status, 'COMPLETED');
   const dashboard = await api('/v1/admin/dashboard', roles);
+  assert.ok(dashboard.audits.some((entry) => entry.action === 'BATCH_CANCELLED' && entry.subject === cancelledBatch.id));
   assert.equal(dashboard.deliveries.find((row) => row.id === delivery.id).discrepancy, 'Missing item');
   const counts = dashboard.inventory.find((row) => row.category === 'blankets');
   assert.deepEqual(

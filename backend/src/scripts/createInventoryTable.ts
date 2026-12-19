@@ -5,7 +5,9 @@ import {
   waitUntilTableExists,
 } from "@aws-sdk/client-dynamodb";
 
-import { dynamoDBClient } from "../config/dynamodb";
+import { dynamoDBClient, requireLocalDynamoDB } from "../config/dynamodb";
+
+requireLocalDynamoDB();
 
 const TABLE_NAME =
   process.env.INVENTORY_TABLE_NAME || "DaanLoopInventory";

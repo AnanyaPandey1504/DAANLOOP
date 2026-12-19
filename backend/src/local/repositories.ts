@@ -37,9 +37,21 @@ export class LocalCollectionRepository implements CollectionRepository, Donation
       if (!record || record.batchId || record.status !== 'PENDING_COLLECTION' || record.locationId !== batch.locationId) {
         return fail(409, 'All selected donations must be unassigned and at the same location.');
       }
-      record.batchId = batch.batchId;
     }
+    for (const id of batch.donationIds) this.donations.get(id)!.batchId = batch.batchId;
     this.batches.set(batch.batchId, batch);
+  }
+  async cancelBatch(id: string) {
+    const batch = this.batches.get(id);
+    if (!batch || (batch.status !== 'CREATED' && batch.status !== 'ASSIGNED')) return null;
+    for (const donationId of batch.donationIds) {
+      const record = this.donations.get(donationId);
+      if (!record || record.batchId !== id || record.status !== 'PENDING_COLLECTION') return null;
+    }
+    for (const donationId of batch.donationIds) delete this.donations.get(donationId)!.batchId;
+    batch.status = 'CANCELLED';
+    batch.updatedAt = new Date().toISOString();
+    return batch;
   }
   async updateBatchStatus(id: string, expected: CollectionBatchStatus, status: CollectionBatchStatus) {
     const batch = this.batches.get(id);

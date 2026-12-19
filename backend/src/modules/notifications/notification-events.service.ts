@@ -116,6 +116,10 @@ export class NotificationEventsService {
         if (typeof metadata?.volunteerId !== 'string') return [];
         return [{ userId: metadata.volunteerId, role: 'VOLUNTEER', title: 'Collection batch assigned', message: 'Collection batch ' + entityId + ' has been assigned to you.', relatedEntityType: 'COLLECTION_BATCH' }];
       }
+      case 'BATCH_CANCELLED': {
+        if (typeof metadata?.volunteerId !== 'string') return [];
+        return [{ userId: metadata.volunteerId, role: 'VOLUNTEER', title: 'Collection batch cancelled', message: 'Collection batch ' + entityId + ' has been cancelled.', relatedEntityType: 'COLLECTION_BATCH' }];
+      }
       case 'BATCH_VERIFIED': {
         const admins = await this.adminRecipientResolver?.getAdminUserIds() ?? [];
         return admins.map((userId) => ({ userId, role: 'ADMIN', title: 'Stock verified', message: 'Collection batch ' + entityId + ' has been verified.', relatedEntityType: 'COLLECTION_BATCH' }));
