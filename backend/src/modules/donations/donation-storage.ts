@@ -58,7 +58,7 @@ export class DonationPhotos {
     const bytes = Buffer.from(await uploaded.Body.transformToByteArray());
     if (bytes.length !== expectedLength) throw new ValidationError('The uploaded photo size changed.');
     // Lazily load sharp only on the submit path so read/presign Lambdas stay native-binary-free.
-    const { sanitizeDonationPhoto } = await import('./photo');
+    const { sanitizeDonationPhoto } = await import('./photo.js');
     const clean = await sanitizeDonationPhoto(bytes, expectedType);
     await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: finalKey, Body: clean, ContentType: 'image/jpeg', ContentLength: clean.length }));
   }
