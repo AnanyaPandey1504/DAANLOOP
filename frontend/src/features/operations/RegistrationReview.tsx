@@ -45,43 +45,42 @@ export function RegistrationReview({ initialRows }: { initialRows?: Registration
     });
 
     const filters: { key: Filter; label: string; count: number }[] = [
-      { key: 'PENDING', label: 'Pending review', count: pendingCount },
+      { key: 'PENDING', label: 'Pending', count: pendingCount },
       { key: 'APPROVED', label: 'Approved', count: approvedCount },
       { key: 'REJECTED', label: 'Rejected', count: rejectedCount },
-      { key: 'ALL', label: 'All applications', count: rows.length },
+      { key: 'ALL', label: 'All', count: rows.length },
     ];
 
     return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-5">
+        <div className="portal-card-head mb-0 pb-4">
           <div>
-            <h2 id="registration-title" className="font-display text-2xl font-medium text-[#1b423a]">
+            <h2 id="registration-title" className="portal-card-title text-lg">
               Account registration requests
             </h2>
-            <p className="mt-1 text-sm text-[#5d7670]">
-              Verify volunteer and partner NGO applications before activating their portal access.
+            <p className="mt-0.5 text-sm text-[#59716f]">
+              Review volunteer and NGO applications and activate verified accounts.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#d4e3e5] bg-[#f5f9fa] p-1">
+          <div className="portal-segment" role="tablist" aria-label="Filter registration requests">
             {filters.map((item) => (
               <button
                 key={item.key}
                 type="button"
+                role="tab"
+                aria-selected={filter === item.key}
+                data-active={filter === item.key}
                 onClick={() => setFilter(item.key)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  filter === item.key
-                    ? 'bg-[#245245] text-white'
-                    : 'text-[#3d5a53] hover:bg-white'
-                }`}
+                className="portal-segment-btn"
               >
-                {item.label}
+                <span>{item.label}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                     filter === item.key
                       ? 'bg-white/20 text-white'
                       : item.key === 'PENDING' && item.count > 0
-                        ? 'bg-[#a4654c] text-white'
-                        : 'bg-[#e3eeef] text-[#3d5a53]'
+                        ? 'bg-[#92533d] text-white'
+                        : 'bg-[#e3edf0] text-[#496461]'
                   }`}
                 >
                   {item.count}
@@ -93,12 +92,12 @@ export function RegistrationReview({ initialRows }: { initialRows?: Registration
 
         {filtered.length === 0 ? (
           <EmptyState
-            icon={<UserCheck size={22} />}
+            icon={<UserCheck size={20} />}
             title={filter === 'PENDING' ? 'No pending account requests' : 'No matching applications'}
             description={
               filter === 'PENDING'
-                ? 'New volunteer and NGO sign-ups will appear right here as soon as someone submits a registration request.'
-                : 'Switch filter tabs to view other reviewed applications.'
+                ? 'New volunteer and NGO sign-ups appear here immediately for review.'
+                : 'Select another filter above to view past decisions.'
             }
           />
         ) : (
@@ -113,7 +112,7 @@ export function RegistrationReview({ initialRows }: { initialRows?: Registration
   };
 
   return (
-    <section className="portal-card space-y-5" aria-labelledby="registration-title">
+    <section className="portal-card" aria-labelledby="registration-title" data-reveal>
       {initialRows && requests.isPending ? (
         renderContent(initialRows)
       ) : (
@@ -159,28 +158,28 @@ export function RegistrationCard({
     );
   }
 
-  return (
-    <li className="flex min-w-0 flex-col justify-between gap-4 rounded-2xl border border-[#d6e4e6] bg-white p-5 shadow-[0_10px_24px_-22px_rgba(24,58,49,0.22)]">
+  const content = (
+    <div className="flex min-w-0 flex-col justify-between gap-4">
       <div className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-start gap-3">
             <span
-              className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border ${
+              className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border ${
                 isNgo
-                  ? 'border-[#e6d1c4] bg-[#fbf2ea] text-[#9b5b41]'
-                  : 'border-[#cde0d8] bg-[#e9f4ef] text-[#245245]'
+                  ? 'border-[#e8cfc4] bg-[#faf1ec] text-[#92533d]'
+                  : 'border-[#c8d9dc] bg-[#ebf3f0] text-[#28584a]'
               }`}
             >
-              {isNgo ? <Building2 size={18} aria-hidden="true" /> : <Users size={18} aria-hidden="true" />}
+              {isNgo ? <Building2 size={17} aria-hidden="true" /> : <Users size={17} aria-hidden="true" />}
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-display text-lg font-medium text-[#1b423a]">
+                <h3 className="text-[15.5px] font-semibold text-[#214b43]">
                   {isNgo ? request.affiliation : request.name}
                 </h3>
-                <Badge tone={isNgo ? 'amber' : 'indigo'}>{isNgo ? 'Partner NGO' : 'Volunteer'}</Badge>
+                <Badge tone={isNgo ? 'amber' : 'indigo'}>{isNgo ? 'NGO' : 'Volunteer'}</Badge>
               </div>
-              <p className="text-xs text-[#5d7670]">
+              <p className="text-xs text-[#59716f]">
                 {isNgo ? `Contact: ${request.name}` : request.affiliation}
               </p>
             </div>
@@ -188,71 +187,71 @@ export function RegistrationCard({
           <Badge tone={statusTone}>{label(request.status)}</Badge>
         </div>
 
-        <dl className="grid gap-2 rounded-xl border border-[#e3eeef] bg-[#f7fbfb] p-3 text-xs text-[#3d5a53] sm:grid-cols-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Mail size={13} className="shrink-0 text-[#5d7670]" aria-hidden="true" />
-            <dd className="truncate font-mono text-[12px]">{request.email}</dd>
+        <dl className="grid gap-x-4 gap-y-1.5 border-y border-[#ebf2f3] py-2.5 text-xs text-[#3a5552] sm:grid-cols-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Mail size={13} className="shrink-0 text-[#59716f]" aria-hidden="true" />
+            <dd className="truncate font-mono text-[11.5px]">{request.email}</dd>
           </div>
           {request.phone && (
-            <div className="flex items-center gap-2 min-w-0">
-              <Phone size={13} className="shrink-0 text-[#5d7670]" aria-hidden="true" />
-              <dd className="truncate font-mono text-[12px]">{request.phone}</dd>
+            <div className="flex min-w-0 items-center gap-2">
+              <Phone size={13} className="shrink-0 text-[#59716f]" aria-hidden="true" />
+              <dd className="truncate font-mono text-[11.5px]">{request.phone}</dd>
             </div>
           )}
           {!isNgo && request.campusId && (
-            <div className="flex items-center gap-2 min-w-0">
-              <Hash size={13} className="shrink-0 text-[#5d7670]" aria-hidden="true" />
+            <div className="flex min-w-0 items-center gap-2">
+              <Hash size={13} className="shrink-0 text-[#59716f]" aria-hidden="true" />
               <dd className="truncate">ID: <span className="font-mono font-medium">{request.campusId}</span></dd>
             </div>
           )}
           {!isNgo && request.preferredLocation && (
-            <div className="flex items-center gap-2 min-w-0">
-              <MapPin size={13} className="shrink-0 text-[#5d7670]" aria-hidden="true" />
+            <div className="flex min-w-0 items-center gap-2">
+              <MapPin size={13} className="shrink-0 text-[#59716f]" aria-hidden="true" />
               <dd className="truncate">{locationLabel(request.preferredLocation)}</dd>
             </div>
           )}
           {!isNgo && request.availability && (
-            <div className="flex items-center gap-2 min-w-0 sm:col-span-2">
-              <CalendarClock size={13} className="shrink-0 text-[#5d7670]" aria-hidden="true" />
-              <dd className="truncate">Availability: {request.availability}</dd>
+            <div className="flex min-w-0 items-center gap-2 sm:col-span-2">
+              <CalendarClock size={13} className="shrink-0 text-[#59716f]" aria-hidden="true" />
+              <dd className="truncate">{request.availability}</dd>
             </div>
           )}
           {isNgo && request.registrationNumber && (
-            <div className="flex items-center gap-2 min-w-0">
-              <FileBadge2 size={13} className="shrink-0 text-[#5d7670]" aria-hidden="true" />
-              <dd className="truncate">Reg ID: <span className="font-mono font-medium">{request.registrationNumber}</span></dd>
+            <div className="flex min-w-0 items-center gap-2">
+              <FileBadge2 size={13} className="shrink-0 text-[#59716f]" aria-hidden="true" />
+              <dd className="truncate">Reg: <span className="font-mono font-medium">{request.registrationNumber}</span></dd>
             </div>
           )}
           {isNgo && request.address && (
-            <div className="flex items-center gap-2 min-w-0">
-              <MapPin size={13} className="shrink-0 text-[#5d7670]" aria-hidden="true" />
+            <div className="flex min-w-0 items-center gap-2">
+              <MapPin size={13} className="shrink-0 text-[#59716f]" aria-hidden="true" />
               <dd className="truncate">{request.address}</dd>
             </div>
           )}
         </dl>
 
         {!compact && request.message && (
-          <p className="whitespace-pre-wrap break-words rounded-xl bg-[#f5f9fa] px-3.5 py-2.5 text-sm leading-relaxed text-[#3d5a53]">
-            “{request.message}”
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[#3a5552]">
+            {request.message}
           </p>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5d7670]">
-          <span className="inline-flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#59716f]">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
             <Clock3 size={12} aria-hidden="true" />
-            Requested {new Date(request.requestedAt).toLocaleString()}
+            {new Date(request.requestedAt).toLocaleString()}
           </span>
           {request.status === 'PENDING' && (
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium ${
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
                 hasApplicantPassword
-                  ? 'bg-[#e5f4ef] text-[#0f6b5d]'
-                  : 'bg-[#fdf4e3] text-[#9b6a1f]'
+                  ? 'bg-[#e8f4f0] text-[#1e6b5b]'
+                  : 'bg-[#faf1ec] text-[#92533d]'
               }`}
             >
               {hasApplicantPassword ? (
                 <>
-                  <ShieldCheck size={12} aria-hidden="true" /> Password set by applicant
+                  <ShieldCheck size={12} aria-hidden="true" /> Password ready
                 </>
               ) : (
                 <>
@@ -264,50 +263,35 @@ export function RegistrationCard({
         </div>
       </div>
 
-      <div className="space-y-2.5 border-t border-[#e8f1f1] pt-3">
+      <div className="space-y-2.5">
         {canReview && !showLegacyPassword && !confirmReject && (
           <div className="flex flex-wrap items-center gap-2">
             {hasApplicantPassword ? (
-              <Button
-                variant="pine"
-                size="sm"
-                disabled={action.isPending}
-                onClick={approveNow}
-              >
-                <CheckCircle2 size={15} aria-hidden="true" />
+              <Button variant="pine" size="sm" disabled={action.isPending} onClick={approveNow}>
+                <CheckCircle2 size={14} aria-hidden="true" />
                 {action.isPending
-                  ? 'Activating…'
+                  ? 'Activating...'
                   : recovering
                     ? 'Retry activation'
-                    : 'Approve & activate account'}
+                    : 'Approve & activate'}
               </Button>
             ) : (
-              <Button
-                variant="pine"
-                size="sm"
-                disabled={action.isPending}
-                onClick={() => setShowLegacyPassword(true)}
-              >
-                <KeyRound size={15} aria-hidden="true" />
+              <Button variant="pine" size="sm" disabled={action.isPending} onClick={() => setShowLegacyPassword(true)}>
+                <KeyRound size={14} aria-hidden="true" />
                 {recovering ? 'Retry approval' : 'Approve & set password'}
               </Button>
             )}
             {!recovering && (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={action.isPending}
-                onClick={() => setConfirmReject(true)}
-              >
-                <XCircle size={15} aria-hidden="true" /> Reject
+              <Button variant="secondary" size="sm" disabled={action.isPending} onClick={() => setConfirmReject(true)}>
+                <XCircle size={14} aria-hidden="true" /> Reject
               </Button>
             )}
           </div>
         )}
 
         {confirmReject && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e7c4c5] bg-[#fceeee] p-3 text-xs text-[#8d2327]">
-            <span className="font-medium">Reject this application? The staged account will be removed.</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e6c6c4] bg-[#f9eceb] p-3 text-xs text-[#8e2e2b]">
+            <span className="font-medium">Reject this application and remove the staged account?</span>
             <div className="flex gap-2">
               <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => setConfirmReject(false)}>
                 Keep
@@ -318,7 +302,7 @@ export function RegistrationCard({
                 disabled={action.isPending}
                 onClick={() => action.mutate({ path: path + '/reject' }, { onSuccess: () => setConfirmReject(false) })}
               >
-                {action.isPending ? 'Rejecting…' : 'Confirm reject'}
+                {action.isPending ? 'Rejecting...' : 'Confirm reject'}
               </Button>
             </div>
           </div>
@@ -326,7 +310,7 @@ export function RegistrationCard({
 
         {canReview && showLegacyPassword && (
           <form
-            className="space-y-3 rounded-xl border border-[#d4e3e5] bg-[#f5f9fa] p-3.5"
+            className="space-y-3 rounded-lg border border-[#dce6e8] bg-[#f4f8f9] p-3.5"
             onSubmit={(event) => {
               event.preventDefault();
               const form = event.currentTarget;
@@ -337,8 +321,8 @@ export function RegistrationCard({
               );
             }}
           >
-            <label className="block text-xs font-semibold text-[#1b423a]">
-              Initial password (for legacy request submitted without a password)
+            <label className="block text-xs font-semibold text-[#214b43]">
+              Initial password (legacy request without applicant password)
               <input
                 className="portal-field mt-1 bg-white"
                 name="password"
@@ -350,12 +334,12 @@ export function RegistrationCard({
                 autoComplete="new-password"
               />
             </label>
-            <p className="text-xs text-[#5d7670]">
-              Minimum 10 characters with uppercase, lowercase, number, and symbol. Share securely with the applicant.
+            <p className="text-xs text-[#59716f]">
+              10+ characters with uppercase, lowercase, number, and symbol.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button type="submit" variant="pine" size="sm" disabled={action.isPending}>
-                {action.isPending ? 'Creating…' : 'Create & approve'}
+                {action.isPending ? 'Creating...' : 'Create & approve'}
               </Button>
               <Button variant="ghost" size="sm" disabled={action.isPending} onClick={() => setShowLegacyPassword(false)}>
                 Cancel
@@ -365,12 +349,22 @@ export function RegistrationCard({
         )}
 
         {request.status === 'APPROVING' && !recovering && (
-          <p className="text-xs text-[#5d7670]">
-            Account activation is in progress. If it remains here after two minutes, reload to retry.
+          <p className="text-xs text-[#59716f]">
+            Activation is in progress. Reopen this tab after two minutes to retry if needed.
           </p>
         )}
         <ActionError error={action.error} />
       </div>
+    </div>
+  );
+
+  if (compact) {
+    return <li className="py-4 first:pt-0 last:pb-0">{content}</li>;
+  }
+
+  return (
+    <li className="rounded-xl border border-[#dce6e8] bg-white p-4 shadow-[0_1px_2px_rgba(33,75,67,0.03)]">
+      {content}
     </li>
   );
 }

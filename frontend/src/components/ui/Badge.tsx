@@ -3,11 +3,11 @@ import type { ReactNode } from 'react';
 type Tone = 'neutral' | 'amber' | 'indigo' | 'teal' | 'red';
 
 const toneClasses: Record<Tone, string> = {
-  neutral: 'bg-snow text-pine-body border-frost',
-  amber: 'bg-brass-soft text-brass border-amber-300/60',
-  indigo: 'bg-pine-soft text-pine border-pine/15',
-  teal: 'bg-verified-soft text-verified border-teal-300/60',
-  red: 'bg-berry-soft text-berry border-berry/20',
+  neutral: 'bg-[#eff5f6] text-[#496461] border-[#d3e1e4]',
+  amber: 'bg-[#faf1ec] text-[#8a4c36] border-[#e8cfc4]',
+  indigo: 'bg-[#ebf3f0] text-[#214b43] border-[#c4dad2]',
+  teal: 'bg-[#e8f4f0] text-[#1e6b5b] border-[#bcdcd2]',
+  red: 'bg-[#f9eceb] text-[#8e2e2b] border-[#e6c6c4]',
 };
 
 export function Badge({
@@ -21,7 +21,7 @@ export function Badge({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-tight ${toneClasses[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium leading-4 ${toneClasses[tone]} ${className}`}
     >
       {children}
     </span>

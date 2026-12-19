@@ -10,23 +10,23 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantStyles: Record<Variant, string> = {
   primary:
-    'bg-[#245245] text-white hover:bg-[#173b31] active:scale-[0.99] border border-transparent shadow-sm',
+    'bg-[#28584a] text-white hover:bg-[#173f34] active:scale-[0.98] border border-transparent',
   pine:
-    'bg-[#245245] text-white hover:bg-[#173b31] active:scale-[0.99] border border-transparent shadow-sm',
+    'bg-[#28584a] text-white hover:bg-[#173f34] active:scale-[0.98] border border-transparent',
   warm:
-    'bg-[#a4654c] text-white hover:bg-[#884e38] active:scale-[0.99] border border-transparent shadow-sm',
+    'bg-[#92533d] text-white hover:bg-[#7b432f] active:scale-[0.98] border border-transparent',
   secondary:
-    'bg-white text-[#1b423a] hover:bg-[#eef5f3] active:scale-[0.99] border border-[#cde0de]',
+    'bg-white text-[#214b43] hover:bg-[#eff5f6] active:scale-[0.98] border border-[#c8d9dc]',
   ghost:
-    'bg-transparent text-[#3d5a53] hover:text-[#1b423a] hover:bg-[#eaf3f0] border border-transparent',
+    'bg-transparent text-[#496461] hover:text-[#214b43] hover:bg-[#eff5f6] border border-transparent',
   danger:
-    'bg-[#9b2226] text-white hover:bg-[#7d1a1d] active:scale-[0.99] border border-transparent shadow-sm',
+    'bg-[#8e2e2b] text-white hover:bg-[#72221f] active:scale-[0.98] border border-transparent',
 };
 
 const sizeStyles: Record<Size, string> = {
-  sm: 'px-3.5 py-1.5 text-sm rounded-lg',
-  md: 'px-4 py-2.5 text-[14.5px] rounded-xl',
-  lg: 'px-5 py-3 text-base rounded-xl',
+  sm: 'min-h-[36px] px-3 py-1.5 text-[13.5px] rounded-lg',
+  md: 'min-h-[40px] px-4 py-2 text-[14px] rounded-lg',
+  lg: 'min-h-[44px] px-5 py-2.5 text-[15px] rounded-lg',
 };
 
 export function Button({

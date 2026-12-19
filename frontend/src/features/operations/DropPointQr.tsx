@@ -34,13 +34,13 @@ export function DropPointQr({ point }: { point: Omit<DropLocation, 'landmark'> }
   }, [link, open]);
 
   return (
-    <li className="space-y-3 rounded-2xl border border-[#e3eeef] bg-[#f8fbfb] p-3.5">
+    <li className="space-y-3 border-b border-[#ebf2f3] pb-4 last:border-b-0 last:pb-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <Link to={path} className="font-semibold text-[#1b423a] underline decoration-[#b8cfce] underline-offset-4 hover:text-[#a4654c]">
+          <Link to={path} className="font-semibold text-[#214b43] underline decoration-[#c8d9dc] underline-offset-4 hover:text-[#92533d]">
             {point.locationName}
           </Link>
-          <p className="font-mono text-[11px] text-[#5d7670]">{point.locationId}</p>
+          <p className="font-mono text-[11px] text-[#59716f]">{point.locationId}</p>
         </div>
         <Badge tone={point.active ? 'teal' : 'neutral'}>{point.active ? 'Active' : 'Paused'}</Badge>
       </div>
@@ -64,17 +64,15 @@ export function DropPointQr({ point }: { point: Omit<DropLocation, 'landmark'> }
           {point.active ? 'Pause' : 'Resume'}
         </Button>
         <Button variant="ghost" size="sm" onClick={() => setConfirmRotation(!confirmRotation)}>
-          <RefreshCw size={13} aria-hidden="true" /> Rotate QR
+          <RefreshCw size={13} aria-hidden="true" /> Rotate
         </Button>
       </div>
 
       {confirmRotation && (
-        <div className="space-y-2 rounded-xl border border-[#e7c4c5] bg-[#fceeee] p-3 text-xs text-[#8d2327]">
-          <p className="font-medium">Existing printed QR codes will stop accepting donations immediately. Replace bin signs after rotating.</p>
+        <div className="space-y-2 rounded-lg border border-[#e6c6c4] bg-[#f9eceb] p-3 text-xs text-[#8e2e2b]">
+          <p className="font-medium">Printed QR signs will stop working immediately after rotation.</p>
           <div className="flex gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setConfirmRotation(false)}>
-              Cancel
-            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setConfirmRotation(false)}>Cancel</Button>
             <Button
               size="sm"
               variant="danger"
@@ -86,7 +84,7 @@ export function DropPointQr({ point }: { point: Omit<DropLocation, 'landmark'> }
                 )
               }
             >
-              Confirm rotation
+              Confirm rotate
             </Button>
           </div>
         </div>
@@ -99,14 +97,14 @@ export function DropPointQr({ point }: { point: Omit<DropLocation, 'landmark'> }
           action.mutate({ method: 'PATCH', path: '/admin/locations/' + point.locationId, body: { storageNote: storage } });
         }}
       >
-        <label className="block text-xs font-semibold text-[#1b423a]">
-          Storage room or shelf note
+        <label className="block text-xs font-semibold text-[#214b43]">
+          Storage room or shelf
           <input
             value={storage}
             onChange={(event) => setStorage(event.target.value)}
             maxLength={200}
             className="portal-field mt-1 bg-white text-xs"
-            placeholder="e.g. Warden office rack B"
+            placeholder="Warden office rack B"
           />
         </label>
         <Button
@@ -115,37 +113,37 @@ export function DropPointQr({ point }: { point: Omit<DropLocation, 'landmark'> }
           type="submit"
           disabled={action.isPending || storage === (point.storageNote ?? '')}
         >
-          Save storage note
+          Save note
         </Button>
       </form>
 
       <ActionError error={action.error} />
 
       {open && (
-        <div className="space-y-2.5 rounded-xl border border-[#d6e4e6] bg-white p-3.5 text-center">
+        <div className="space-y-2.5 rounded-lg border border-[#dce6e8] bg-[#f4f8f9] p-3.5 text-center">
           {error ? (
-            <p role="alert" className="text-xs text-[#9b2226]">Could not generate this QR code.</p>
+            <p role="alert" className="text-xs text-[#8e2e2b]">Could not generate this QR code.</p>
           ) : image ? (
             <>
               <img
                 src={image}
                 width={200}
                 height={200}
-                className="mx-auto rounded-lg border border-[#e3eeef]"
+                className="mx-auto rounded-lg border border-[#dce6e8] bg-white"
                 alt={'Donation QR code for ' + point.locationName}
               />
               <a
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0f6b5d] underline"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#28584a] underline"
                 href={image}
                 download={point.locationId + '-donation-qr.png'}
               >
-                <Download size={13} aria-hidden="true" /> Download printable PNG
+                <Download size={13} aria-hidden="true" /> Download PNG
               </a>
             </>
           ) : (
-            <p role="status" className="text-xs text-[#5d7670]">Generating QR…</p>
+            <p role="status" className="text-xs text-[#59716f]">Generating QR...</p>
           )}
-          <p className="break-all font-mono text-[11px] text-[#5d7670]">{link}</p>
+          <p className="break-all font-mono text-[11px] text-[#59716f]">{link}</p>
         </div>
       )}
     </li>

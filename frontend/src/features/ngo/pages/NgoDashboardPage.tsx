@@ -19,6 +19,7 @@ import {
   KpiCard,
   PortalHero,
   StepTrack,
+  usePortalReveal,
 } from '@/features/operations/OperationsParts';
 import { label, useStaffQuery, type Delivery, type StockRow } from '@/features/operations/operations-api';
 import { useNgoRequestsList } from '../hooks/useNgoRequests';
@@ -50,6 +51,7 @@ export function NgoDashboardPage() {
     retry: false,
     refetchOnMount: 'always',
   });
+  const revealRef = usePortalReveal([requestsLoading, inventoryQuery.isSuccess]);
 
   const requests = requestsData?.data ?? [];
   const deliveries = deliveriesQuery.data?.data ?? [];
@@ -64,81 +66,61 @@ export function NgoDashboardPage() {
   );
   const deliveredCount = deliveries.filter((d) => d.status === 'DELIVERED').length;
 
-  const orgName = profile.data?.organizationName || profile.data?.name || 'Partner NGO';
+  const orgName = profile.data?.organizationName || profile.data?.name || 'Partner NGO overview';
   const recentRequests = requests.slice(0, 5);
   const maxStock = Math.max(1, ...inventoryRows.map((row) => row.available));
 
   return (
-    <div className="space-y-6">
+    <div ref={revealRef} className="space-y-6">
       <PortalHero
-        eyebrow="PARTNER NGO · WINTER DISTRIBUTION HUB"
         title={orgName}
-        accent="hub."
-        description="Browse physically verified campus winter stock, submit prioritized requests for your community, and confirm incoming clothing deliveries."
-        glyph="family"
+        description="Browse physically verified campus stock, request winter clothing for your community, and confirm incoming shipments."
         actions={
-          <>
-            {inTransitDeliveries.length > 0 && (
-              <Link to="/ngo/deliveries">
-                <Button variant="warm">
-                  <Truck size={16} aria-hidden="true" />
-                  Confirm {inTransitDeliveries.length} incoming {inTransitDeliveries.length === 1 ? 'delivery' : 'deliveries'}
-                </Button>
-              </Link>
-            )}
-            <Link to="/ngo/requests/new">
-              <Button variant="pine">
-                <PlusCircle size={16} aria-hidden="true" />
-                Request winter clothing
-              </Button>
-            </Link>
-            <Link to="/ngo/inventory">
-              <Button variant="secondary">
-                <Boxes size={16} aria-hidden="true" />
-                Browse verified stock ({totalAvailable})
-              </Button>
-            </Link>
-          </>
+          <Link to="/ngo/inventory">
+            <Button variant="secondary" size="sm">
+              <Boxes size={15} aria-hidden="true" /> Browse stock ({totalAvailable})
+            </Button>
+          </Link>
         }
       />
 
       {inTransitDeliveries.length > 0 && (
-        <div className="portal-alert-strip" role="region" aria-label="Incoming deliveries ready for confirmation">
+        <div className="portal-alert-strip" role="region" aria-label="Incoming deliveries" data-reveal>
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#a4654c] text-white">
-              <Truck size={18} aria-hidden="true" />
+            <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#92533d] text-white">
+              <Truck size={16} aria-hidden="true" />
             </span>
             <div>
-              <p className="text-sm font-bold text-[#7f4630]">
+              <p className="text-sm font-semibold text-[#6d3a28]">
                 {inTransitDeliveries.length}{' '}
                 {inTransitDeliveries.length === 1 ? 'shipment is' : 'shipments are'} in transit to your organisation
               </p>
-              <p className="text-xs text-[#8f5741]">
-                Once the volunteer hands over the garments, confirm received counts or log any discrepancy.
+              <p className="text-xs text-[#7f4935]">
+                Confirm received garment counts or report any discrepancy upon handover.
               </p>
             </div>
           </div>
           <Link to="/ngo/deliveries">
             <Button variant="warm" size="sm">
-              Confirm receipt <ArrowRight size={15} aria-hidden="true" />
+              Confirm receipt <ArrowRight size={14} aria-hidden="true" />
             </Button>
           </Link>
         </div>
       )}
 
       {isError && (
-        <div className="rounded-2xl border border-[#e5c2c3] bg-[#fceeee] px-5 py-4 text-sm text-[#8d2327]" role="alert">
+        <div className="portal-error" role="alert">
           Failed to load stock requests: {error instanceof Error ? error.message : 'Unknown error'}
         </div>
       )}
 
-      {/* 4 Interactive NGO KPI Tiles */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {/* Balanced 4-up KPI Ledger */}
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <KpiCard
           label="Verified stock ready"
           value={inventoryQuery.isPending ? '—' : totalAvailable}
-          hint={`${inventoryRows.length} categories available now`}
-          icon={<Package size={18} />}
+          hint={`${inventoryRows.length} categories available`}
+          icon={<Package size={17} />}
           tone="verified"
           onClick={() => navigate('/ngo/inventory')}
         />
@@ -146,7 +128,7 @@ export function NgoDashboardPage() {
           label="Pending approval"
           value={requestsLoading ? '—' : pendingCount}
           hint={`${requests.length} total requests`}
-          icon={<Clock size={18} />}
+          icon={<Clock size={17} />}
           tone={pendingCount > 0 ? 'warm' : 'default'}
           onClick={() => navigate('/ngo/requests')}
         />
@@ -154,7 +136,7 @@ export function NgoDashboardPage() {
           label="Approved & reserved"
           value={requestsLoading ? '—' : approvedCount}
           hint="Allocated for your NGO"
-          icon={<ClipboardCheck size={18} />}
+          icon={<ClipboardCheck size={17} />}
           onClick={() => navigate('/ngo/requests')}
         />
         <KpiCard
@@ -165,25 +147,24 @@ export function NgoDashboardPage() {
               ? `${inTransitDeliveries.length} in transit now`
               : `${deliveredCount} completed`
           }
-          icon={<Truck size={18} />}
+          icon={<Truck size={17} />}
           tone={inTransitDeliveries.length > 0 ? 'warm' : 'default'}
           onClick={() => navigate('/ngo/deliveries')}
         />
       </div>
 
-      {/* Asymmetric 12-col Dashboard Workspace */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left 7 cols: Active Deliveries + Recent Requests */}
-        <div className="space-y-6 lg:col-span-7">
+      {/* Gapless 12-column Bento Split: 7 + 5 */}
+      <div className="grid grid-flow-dense grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="space-y-5 lg:col-span-7">
           {incomingDeliveries.length > 0 && (
-            <section className="portal-card space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-xl font-medium text-[#1b423a]">Active shipments</h2>
-                <Link to="/ngo/deliveries" className="inline-flex items-center gap-1 text-sm font-semibold text-[#0f6b5d] hover:text-[#1b423a]">
+            <section className="portal-card" data-reveal>
+              <div className="portal-card-head">
+                <h2 className="portal-card-title">Active shipments</h2>
+                <Link to="/ngo/deliveries" className="inline-flex items-center gap-1 text-sm font-medium text-[#28584a] hover:underline">
                   All deliveries <ArrowRight size={14} />
                 </Link>
               </div>
-              <ul className="space-y-3">
+              <ul className="divide-y divide-[#ebf2f3]">
                 {incomingDeliveries.slice(0, 3).map((delivery) => {
                   const stepIndex =
                     delivery.status === 'PENDING_ASSIGNMENT'
@@ -194,9 +175,9 @@ export function NgoDashboardPage() {
                           ? 2
                           : 3;
                   return (
-                    <li key={delivery.id} className="space-y-3 rounded-2xl border border-[#dce8e9] bg-[#f8fbfb] p-4">
+                    <li key={delivery.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold text-[#1b423a]">{delivery.requestId}</span>
+                        <span className="font-mono text-xs font-semibold text-[#214b43]">{delivery.requestId}</span>
                         <Badge tone={delivery.status === 'IN_TRANSIT' ? 'amber' : 'indigo'}>
                           {label(delivery.status)}
                         </Badge>
@@ -206,7 +187,7 @@ export function NgoDashboardPage() {
                         currentIndex={stepIndex}
                       />
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm text-[#3d5a53]">
+                        <p className="text-sm text-[#3f5956]">
                           {delivery.items.map((item) => `${item.quantity} ${label(item.category)}`).join(', ')}
                         </p>
                         {delivery.status === 'IN_TRANSIT' && (
@@ -224,12 +205,12 @@ export function NgoDashboardPage() {
             </section>
           )}
 
-          <section className="portal-card space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-medium text-[#1b423a]">Recent stock requests</h2>
+          <section className="portal-card" data-reveal>
+            <div className="portal-card-head">
+              <h2 className="portal-card-title">Recent stock requests</h2>
               <Link
                 to="/ngo/requests"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-[#0f6b5d] hover:text-[#1b423a]"
+                className="inline-flex items-center gap-1 text-sm font-medium text-[#28584a] hover:underline"
               >
                 View all <ArrowRight size={14} />
               </Link>
@@ -237,39 +218,39 @@ export function NgoDashboardPage() {
 
             {requestsLoading ? (
               <div className="space-y-2.5">
-                <div className="portal-skeleton h-16" />
-                <div className="portal-skeleton h-16" />
+                <div className="portal-skeleton h-14" />
+                <div className="portal-skeleton h-14" />
               </div>
             ) : recentRequests.length === 0 ? (
               <EmptyState
                 icon={<ClipboardCheck size={20} />}
                 title="No stock requests yet"
-                description="Check available verified campus clothing and submit your first winter distribution request."
+                description="Review live verified inventory and submit your first request."
                 action={
                   <Link to="/ngo/requests/new">
                     <Button variant="pine" size="sm">
-                      <PlusCircle size={15} aria-hidden="true" /> Create stock request
+                      <PlusCircle size={14} aria-hidden="true" /> Create stock request
                     </Button>
                   </Link>
                 }
               />
             ) : (
-              <ul className="divide-y divide-[#e6f0f0]">
+              <ul className="divide-y divide-[#ebf2f3]">
                 {recentRequests.map((req) => (
                   <li key={req.requestId}>
                     <Link
                       to={`/ngo/requests/${req.requestId}`}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-2 py-3.5 transition-colors hover:bg-[#f5fafa]"
+                      className="flex flex-wrap items-center justify-between gap-3 py-3 transition-colors hover:bg-[#f7fbfb]"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-[#1b423a]">{req.requestId}</span>
+                          <span className="font-mono text-sm font-semibold text-[#214b43]">{req.requestId}</span>
                           {req.urgent && <Badge tone="red">Urgent</Badge>}
                         </div>
-                        <p className="text-sm text-[#3d5a53]">
+                        <p className="text-sm text-[#496461]">
                           {req.requestedItems.map((i) => `${i.quantity} ${label(i.category)}`).join(', ')}
                         </p>
-                        <p className="font-mono text-[11px] text-[#5d7670]">
+                        <p className="font-mono text-[11px] text-[#59716f]">
                           {new Date(req.requestedAt).toLocaleString()}
                         </p>
                       </div>
@@ -282,41 +263,37 @@ export function NgoDashboardPage() {
           </section>
         </div>
 
-        {/* Right 5 cols: Live Verified Campus Stock Snapshot + Workflow Guide */}
-        <div className="space-y-6 lg:col-span-5">
-          <section className="portal-card space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Boxes size={18} className="text-[#0f6b5d]" aria-hidden="true" />
-                <h2 className="font-display text-xl font-medium text-[#1b423a]">Verified stock ready</h2>
-              </div>
-              <Link to="/ngo/inventory" className="inline-flex items-center gap-1 text-sm font-semibold text-[#0f6b5d] hover:text-[#1b423a]">
+        <div className="space-y-5 lg:col-span-5">
+          <section className="portal-card space-y-4" data-reveal>
+            <div className="portal-card-head mb-0">
+              <h2 className="portal-card-title">Verified stock ready</h2>
+              <Link to="/ngo/inventory" className="inline-flex items-center gap-1 text-sm font-medium text-[#28584a] hover:underline">
                 Full list <ArrowRight size={14} />
               </Link>
             </div>
 
             {inventoryQuery.isPending ? (
               <div className="space-y-2.5">
-                <div className="portal-skeleton h-10" />
-                <div className="portal-skeleton h-10" />
+                <div className="portal-skeleton h-9" />
+                <div className="portal-skeleton h-9" />
               </div>
             ) : inventoryRows.length === 0 ? (
               <EmptyState
                 icon={<Package size={20} />}
-                title="No verified stock available yet"
-                description="Volunteers are inspecting campus drops. Verified garments will appear here as soon as they pass quality checks."
+                title="No verified stock available"
+                description="Usable garments appear here once volunteers complete physical inspection."
               />
             ) : (
-              <ul className="space-y-3">
+              <ul className="divide-y divide-[#ebf2f3]">
                 {inventoryRows.slice(0, 6).map((row) => (
-                  <li key={row.category} className="space-y-1.5 rounded-xl border border-[#e3eeef] bg-[#f8fbfb] px-3.5 py-2.5">
+                  <li key={row.category} className="space-y-1.5 py-3 first:pt-0 last:pb-0">
                     <div className="flex items-center justify-between gap-2 text-sm">
-                      <span className="font-semibold capitalize text-[#1b423a]">{label(row.category)}</span>
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-mono font-semibold tabular-nums text-[#0f6b5d]">{row.available}</span>
+                      <span className="font-medium capitalize text-[#214b43]">{label(row.category)}</span>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono font-semibold tabular-nums text-[#28584a]">{row.available}</span>
                         <Link
                           to={`/ngo/requests/new?category=${encodeURIComponent(toRequestCategory(row.category))}`}
-                          className="text-xs font-semibold text-[#245245] underline underline-offset-2 hover:text-[#a4654c]"
+                          className="text-xs font-semibold text-[#28584a] underline underline-offset-2 hover:text-[#92533d]"
                         >
                           Request
                         </Link>
@@ -333,27 +310,27 @@ export function NgoDashboardPage() {
               </ul>
             )}
 
-            <Link to="/ngo/requests/new" className="block">
+            <Link to="/ngo/requests/new" className="block pt-1">
               <Button variant="pine" className="w-full">
-                <PlusCircle size={16} aria-hidden="true" /> Build a stock request
+                <PlusCircle size={15} aria-hidden="true" /> Create stock request
               </Button>
             </Link>
           </section>
 
-          <section className="portal-card space-y-3">
-            <h2 className="font-display text-lg font-medium text-[#1b423a]">Distribution steps</h2>
-            <ol className="space-y-2.5 text-sm text-[#3d5a53]">
+          <section className="portal-card" data-reveal>
+            <h2 className="portal-card-title mb-3">How fulfillment works</h2>
+            <ol className="space-y-2.5 text-sm text-[#496461]">
               <li className="flex items-start gap-2.5">
-                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#0f6b5d]" aria-hidden="true" />
-                <span><strong>Request verified items</strong> based on live available stock and urgency.</span>
+                <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#1e6b5b]" aria-hidden="true" />
+                <span>Request verified items based on live available stock.</span>
               </li>
               <li className="flex items-start gap-2.5">
-                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#0f6b5d]" aria-hidden="true" />
-                <span><strong>Admin reserves stock</strong> atomically and assigns a student volunteer for dispatch.</span>
+                <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#1e6b5b]" aria-hidden="true" />
+                <span>Administrators reserve approved stock and assign a volunteer runner.</span>
               </li>
               <li className="flex items-start gap-2.5">
-                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#0f6b5d]" aria-hidden="true" />
-                <span><strong>Confirm receipt</strong> when the shipment arrives, or log missing/damaged items transparently.</span>
+                <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#1e6b5b]" aria-hidden="true" />
+                <span>Confirm received counts upon delivery or log any discrepancy.</span>
               </li>
             </ol>
           </section>

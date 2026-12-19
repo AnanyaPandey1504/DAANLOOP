@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { useStaffQuery, type StockRow } from '@/features/operations/operations-api';
-import { PortalHero } from '@/features/operations/OperationsParts';
+import { PortalHero, usePortalReveal } from '@/features/operations/OperationsParts';
 import { Button } from '@/components/ui/Button';
 import { useCreateNgoRequest } from '../hooks/useNgoRequests';
 import { createNgoRequestSchema } from '../schemas/ngo-request.schema';
@@ -20,6 +20,7 @@ export function CreateNgoRequestPage() {
   const [params] = useSearchParams();
   const createMutation = useCreateNgoRequest();
   const inventory = useStaffQuery<Pick<StockRow, 'category' | 'available'>[]>('/ngos/inventory');
+  const revealRef = usePortalReveal([]);
   const available = new Map(
     inventory.data?.map((row) => [
       row.category === 'jackets' ? 'WINTER_JACKETS' : row.category.toUpperCase(),
@@ -78,12 +79,10 @@ export function CreateNgoRequestPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div ref={revealRef} className="mx-auto max-w-3xl space-y-6">
       <PortalHero
-        eyebrow="STOCK ALLOCATION REQUEST"
-        title="Request winter"
-        accent="clothing."
-        description="Choose the verified garment categories and quantities your community needs. Campus administrators review and reserve stock atomically."
+        title="Request winter clothing"
+        description="Select the verified garment categories and quantities your community needs. Campus administrators review and reserve stock atomically."
         actions={
           <Link to="/ngo/requests">
             <Button variant="secondary" size="sm">
@@ -93,9 +92,9 @@ export function CreateNgoRequestPage() {
         }
       />
 
-      <form onSubmit={handleSubmit} className="portal-card space-y-6">
+      <form onSubmit={handleSubmit} className="portal-card space-y-6" data-reveal>
         {(validationError || createMutation.isError) && (
-          <div className="rounded-xl border border-[#e5c2c3] bg-[#fceeee] px-4 py-3 text-sm font-medium text-[#8d2327]" role="alert">
+          <div className="portal-error" role="alert">
             {validationError ??
               (createMutation.error instanceof Error
                 ? createMutation.error.message
@@ -106,8 +105,8 @@ export function CreateNgoRequestPage() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <label className="text-sm font-semibold text-[#1b423a]">Requested clothing items</label>
-              <p className="text-xs text-[#5d7670]">Live verified quantities appear next to each category.</p>
+              <label className="text-sm font-semibold text-[#214b43]">Requested clothing items</label>
+              <p className="text-xs text-[#59716f]">Live verified counts appear next to each category.</p>
             </div>
             <Button
               type="button"
@@ -116,26 +115,23 @@ export function CreateNgoRequestPage() {
               onClick={handleAddRow}
               disabled={items.length >= CLOTHING_CATEGORIES.length}
             >
-              <Plus size={15} aria-hidden="true" /> Add category
+              <Plus size={14} aria-hidden="true" /> Add category
             </Button>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {items.map((row, index) => {
               const avail = available.get(row.category);
               const qtyNum = Number(row.quantity);
               const exceedsStock = avail !== undefined && qtyNum > avail;
               return (
-                <div
-                  key={index}
-                  className="space-y-2 rounded-xl border border-[#dce8e9] bg-[#f7fbfb] p-3.5"
-                >
+                <div key={index} className="portal-card-subtle space-y-2">
                   <div className="flex flex-wrap items-center gap-3">
                     <select
                       aria-label={'Clothing category for item ' + (index + 1)}
                       value={row.category}
                       onChange={(e) => handleRowChange(index, 'category', e.target.value)}
-                      className="min-w-0 flex-1 basis-52 rounded-lg border border-[#cde0de] bg-white px-3 py-2 text-sm text-[#1b423a] focus:border-[#245245] focus:outline-none"
+                      className="portal-field min-w-0 flex-1 basis-52 bg-white"
                     >
                       {CLOTHING_CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
@@ -153,7 +149,7 @@ export function CreateNgoRequestPage() {
                       value={row.quantity}
                       onChange={(e) => handleRowChange(index, 'quantity', e.target.value)}
                       placeholder="Qty"
-                      className="w-28 rounded-lg border border-[#cde0de] bg-white px-3 py-2 font-mono text-sm text-[#1b423a] focus:border-[#245245] focus:outline-none"
+                      className="portal-field w-28 bg-white font-mono"
                     />
 
                     {items.length > 1 && (
@@ -161,15 +157,15 @@ export function CreateNgoRequestPage() {
                         type="button"
                         onClick={() => handleRemoveRow(index)}
                         aria-label="Remove item"
-                        className="rounded-lg p-2 text-[#5d7670] hover:bg-[#fceeee] hover:text-[#9b2226]"
+                        className="rounded-lg p-2 text-[#59716f] hover:bg-[#f9eceb] hover:text-[#8e2e2b]"
                       >
                         <Trash2 size={16} />
                       </button>
                     )}
                   </div>
                   {exceedsStock && (
-                    <p className="text-xs font-medium text-[#9b6a1f]">
-                      Currently {avail} verified in stock — request may require partial approval or wait for upcoming collections.
+                    <p className="text-xs font-medium text-[#92533d]">
+                      Currently {avail} verified in stock. Partial approval may apply.
                     </p>
                   )}
                 </div>
@@ -178,19 +174,19 @@ export function CreateNgoRequestPage() {
           </div>
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#e3eeef] bg-[#f8fbfb] px-4 py-3 text-sm font-medium text-[#1b423a]">
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[#dce6e8] bg-[#f4f8f9] px-4 py-3 text-sm font-medium text-[#214b43]">
           <input
             type="checkbox"
             checked={urgent}
             onChange={(e) => setUrgent(e.target.checked)}
-            className="h-4 w-4 rounded border-[#cde0de] accent-[#a4654c]"
+            className="h-4 w-4 accent-[#92533d]"
           />
-          <span>Flag as urgent distribution need (highlights request on the admin command desk)</span>
+          <span>Mark as urgent distribution need</span>
         </label>
 
         <div>
-          <label htmlFor="ngo-request-notes" className="block text-sm font-semibold text-[#1b423a]">
-            Distribution notes <span className="font-normal text-[#5d7670]">(optional)</span>
+          <label htmlFor="ngo-request-notes" className="block text-sm font-semibold text-[#214b43]">
+            Distribution notes <span className="font-normal text-[#59716f]">(optional)</span>
           </label>
           <textarea
             id="ngo-request-notes"
@@ -198,19 +194,17 @@ export function CreateNgoRequestPage() {
             maxLength={500}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Distribution location, beneficiary group, or preferred delivery timing…"
+            placeholder="Distribution area, beneficiary count, or preferred timing..."
             className="portal-field mt-1.5 bg-white"
           />
         </div>
 
-        <div className="flex flex-wrap justify-end gap-3 border-t border-[#e3eeef] pt-4">
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-[#ebf2f3] pt-4">
           <Link to="/ngo/requests">
-            <Button type="button" variant="secondary">
-              Cancel
-            </Button>
+            <Button type="button" variant="secondary">Cancel</Button>
           </Link>
           <Button type="submit" variant="pine" disabled={createMutation.isPending}>
-            {createMutation.isPending ? 'Submitting request…' : 'Submit stock request'}
+            {createMutation.isPending ? 'Submitting...' : 'Submit request'}
           </Button>
         </div>
       </form>

@@ -5,7 +5,7 @@ import { apiFetch } from '@/lib/api-client';
 import { authProvider } from '@/lib/auth-provider';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { ActionError, EmptyState, PortalHero, QueryContent } from './OperationsParts';
+import { ActionError, EmptyState, PortalHero, QueryContent, usePortalReveal } from './OperationsParts';
 import { useStaffAction } from './operations-api';
 
 type Notification = { id: string; title: string; message: string; read: boolean; createdAt: string };
@@ -22,38 +22,36 @@ export function NotificationsPage() {
       ),
   });
   const action = useStaffAction();
+  const revealRef = usePortalReveal([query.isSuccess, token]);
 
   return (
-    <div className="space-y-6">
+    <div ref={revealRef} className="space-y-6">
       <PortalHero
-        eyebrow="LIVE OPERATIONAL ALERTS"
         title="Notifications"
-        accent="feed."
-        description="Real-time updates for donation drops, batch assignments, stock request approvals, and delivery handovers."
-        glyph="scarf"
+        description="Operational updates for donation drops, batch assignments, stock request decisions, and deliveries."
       />
       <ActionError error={action.error} />
       <QueryContent query={query}>
         {({ data: items, meta }) => (
           <>
             {items.length ? (
-              <ul className="portal-card divide-y divide-[#e6f0f0]">
+              <ul className="portal-card divide-y divide-[#ebf2f3]" data-reveal>
                 {items.map((item) => (
                   <li
                     key={item.id}
                     className={`flex flex-wrap items-start justify-between gap-3 py-4 first:pt-0 last:pb-0 ${
-                      item.read ? 'opacity-75' : ''
+                      item.read ? 'opacity-70' : ''
                     }`}
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-sm font-bold text-[#1b423a]">{item.title}</h2>
-                        {!item.read && <Badge tone="amber">New</Badge>}
+                        <h2 className="text-sm font-semibold text-[#214b43]">{item.title}</h2>
+                        {!item.read && <Badge tone="amber">Unread</Badge>}
                       </div>
-                      <p className={`break-words text-sm ${item.read ? 'text-[#5d7670]' : 'font-medium text-[#1b423a]'}`}>
+                      <p className={`break-words text-sm ${item.read ? 'text-[#59716f]' : 'font-medium text-[#18352f]'}`}>
                         {item.message}
                       </p>
-                      <time dateTime={item.createdAt} className="block font-mono text-xs text-[#5d7670]">
+                      <time dateTime={item.createdAt} className="block font-mono text-xs text-[#59716f]">
                         {new Date(item.createdAt).toLocaleString()}
                       </time>
                     </div>
@@ -73,8 +71,8 @@ export function NotificationsPage() {
             ) : (
               <EmptyState
                 icon={<Bell size={22} />}
-                title="You’re all caught up"
-                description="Workflow notifications for your role will appear here automatically."
+                title="All caught up"
+                description="Workflow notifications for your account appear here automatically."
               />
             )}
             {(pages.length > 1 || meta?.nextToken) && (
@@ -87,7 +85,7 @@ export function NotificationsPage() {
                 >
                   Previous
                 </Button>
-                <span className="font-mono text-xs text-[#5d7670]">Page {pages.length}</span>
+                <span className="font-mono text-xs text-[#59716f]">Page {pages.length}</span>
                 <Button
                   variant="secondary"
                   size="sm"

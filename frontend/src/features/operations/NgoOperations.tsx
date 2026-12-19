@@ -13,6 +13,7 @@ import {
   PortalHero,
   QueryContent,
   StepTrack,
+  usePortalReveal,
 } from './OperationsParts';
 import { label, useStaffAction, useStaffQuery, type Delivery, type StockRow } from './operations-api';
 
@@ -22,25 +23,23 @@ const toRequestCategory = (category: string) =>
 
 export function NgoInventoryPage() {
   const inventory = useStaffQuery<Pick<StockRow, 'category' | 'available'>[]>('/ngos/inventory');
+  const revealRef = usePortalReveal([inventory.isSuccess]);
 
   return (
-    <div className="space-y-6">
+    <div ref={revealRef} className="space-y-6">
       <PortalHero
-        eyebrow="VERIFIED CAMPUS INVENTORY"
-        title="Available winter"
-        accent="stock."
-        description="Every garment shown below has been physically inspected by campus volunteers and cleared for community distribution."
-        glyph="mittens"
+        title="Available verified stock"
+        description="Every garment shown below has been physically inspected by campus volunteers and cleared for NGO distribution."
         actions={
           <Link to="/ngo/requests/new">
-            <Button variant="pine">
-              <PlusCircle size={16} aria-hidden="true" /> Create stock request
+            <Button variant="pine" size="sm">
+              <PlusCircle size={15} aria-hidden="true" /> New stock request
             </Button>
           </Link>
         }
       />
 
-      <section className="portal-card space-y-5">
+      <section className="portal-card space-y-5" data-reveal>
         <QueryContent query={inventory}>
           {(rows) => {
             const available = rows.filter((row) => row.available > 0);
@@ -55,7 +54,7 @@ export function NgoInventoryPage() {
                   description="As soon as volunteers collect and verify campus donations, usable quantities appear here."
                   action={
                     <Link to="/ngo">
-                      <Button variant="secondary" size="sm">Back to NGO hub</Button>
+                      <Button variant="secondary" size="sm">Back to overview</Button>
                     </Link>
                   }
                 />
@@ -64,42 +63,38 @@ export function NgoInventoryPage() {
 
             return (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm text-[#5d7670]">
-                    <strong className="font-mono text-base font-semibold text-[#0f6b5d]">{total}</strong> verified garments ready across{' '}
-                    <strong className="text-[#1b423a]">{available.length}</strong> categories
-                  </p>
-                </div>
-                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                <p className="text-sm text-[#59716f]">
+                  <strong className="font-mono text-base font-semibold text-[#28584a]">{total}</strong> verified garments ready across{' '}
+                  <strong className="text-[#214b43]">{available.length}</strong> categories
+                </p>
+                <div className="divide-y divide-[#ebf2f3] rounded-xl border border-[#dce6e8]">
                   {available.map((row) => (
-                    <article
+                    <div
                       key={row.category}
-                      className="flex flex-col justify-between gap-4 rounded-2xl border border-[#dce8e9] bg-[#f8fbfb] p-4"
+                      className="grid items-center gap-4 px-4 py-3.5 sm:grid-cols-[12rem_1fr_auto]"
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <h2 className="font-display text-lg font-medium capitalize text-[#1b423a]">
-                            {formatCategory(row.category)}
-                          </h2>
-                          <span className="font-display text-2xl font-semibold tabular-nums text-[#0f6b5d]">
-                            {row.available}
-                          </span>
-                        </div>
-                        <div className="portal-meter-track">
+                      <span className="font-semibold capitalize text-[#214b43]">
+                        {formatCategory(row.category)}
+                      </span>
+                      <div className="flex items-center gap-3">
+                        <div className="portal-meter-track h-2.5">
                           <div
                             className="portal-meter-fill"
                             style={{ width: `${Math.round((row.available / max) * 100)}%` }}
                           />
                         </div>
+                        <span className="w-12 text-right font-mono font-semibold tabular-nums text-[#28584a]">
+                          {row.available}
+                        </span>
                       </div>
                       <Link
                         to={`/ngo/requests/new?category=${encodeURIComponent(toRequestCategory(row.category))}`}
                       >
-                        <Button variant="secondary" size="sm" className="w-full">
-                          Request {formatCategory(row.category)} <ArrowRight size={14} />
+                        <Button variant="secondary" size="sm">
+                          Request <ArrowRight size={14} />
                         </Button>
                       </Link>
-                    </article>
+                    </div>
                   ))}
                 </div>
               </>
@@ -124,18 +119,16 @@ export function NgoDeliveriesPage() {
     retry: false,
     refetchOnMount: 'always',
   });
+  const revealRef = usePortalReveal([query.isSuccess, cursor]);
 
   return (
-    <div className="space-y-6">
+    <div ref={revealRef} className="space-y-6">
       <PortalHero
-        eyebrow="INCOMING SHIPMENTS & RECEIPTS"
-        title="Partner NGO"
-        accent="deliveries."
+        title="Partner deliveries"
         description="Track every approved shipment from campus storage to handover, confirm received quantities, or record discrepancies."
-        glyph="cottage"
         actions={
           <Link to="/ngo/requests">
-            <Button variant="secondary">View my requests</Button>
+            <Button variant="secondary" size="sm">View my requests</Button>
           </Link>
         }
       />
@@ -144,7 +137,7 @@ export function NgoDeliveriesPage() {
         {({ data: deliveries, meta }) => (
           <>
             {deliveries.length ? (
-              <div className="space-y-4">
+              <div className="space-y-4" data-reveal>
                 {deliveries.map((delivery) => (
                   <DeliveryCard key={delivery.id} delivery={delivery} />
                 ))}
@@ -153,10 +146,10 @@ export function NgoDeliveriesPage() {
               <EmptyState
                 icon={<Truck size={22} />}
                 title="No deliveries assigned yet"
-                description="Once an administrator approves your stock request and assigns a volunteer, shipment tracking appears here."
+                description="Once an admin approves your stock request and assigns a volunteer, shipment tracking appears here."
                 action={
                   <Link to="/ngo/requests/new">
-                    <Button variant="pine" size="sm">Create a stock request</Button>
+                    <Button variant="pine" size="sm">Create stock request</Button>
                   </Link>
                 }
               />
@@ -171,7 +164,7 @@ export function NgoDeliveriesPage() {
                 >
                   Previous
                 </Button>
-                <span className="font-mono text-xs text-[#5d7670]">Page {pages.length}</span>
+                <span className="font-mono text-xs text-[#59716f]">Page {pages.length}</span>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -210,9 +203,9 @@ function DeliveryCard({ delivery }: { delivery: Delivery }) {
     <article className="portal-card space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="font-display text-xl font-medium capitalize text-[#1b423a]">{label(delivery.status)}</h2>
+          <h2 className="text-base font-semibold capitalize text-[#214b43]">{label(delivery.status)}</h2>
           <Link
-            className="mt-0.5 block break-all font-mono text-xs font-semibold text-[#0f6b5d] underline"
+            className="mt-0.5 block break-all font-mono text-xs font-medium text-[#28584a] underline"
             to={'/ngo/requests/' + encodeURIComponent(delivery.requestId)}
           >
             Request {delivery.requestId}
@@ -240,15 +233,15 @@ function DeliveryCard({ delivery }: { delivery: Delivery }) {
       />
 
       {delivery.reservedAllocations?.length > 0 && (
-        <details className="rounded-xl border border-[#dce8e9] bg-[#f8fbfb] p-3.5 text-sm">
-          <summary className="cursor-pointer font-semibold text-[#1b423a]">Campus pickup breakdown</summary>
-          <ul className="mt-2 space-y-1 text-[#3d5a53]">
+        <details className="rounded-lg border border-[#dce6e8] bg-[#f4f8f9] p-3 text-sm">
+          <summary className="cursor-pointer font-semibold text-[#214b43]">Campus pickup breakdown</summary>
+          <ul className="mt-2 space-y-1 text-[#3f5956]">
             {delivery.reservedAllocations.map((row) => {
               const location = DROP_LOCATIONS.find((point) => point.locationId === row.locationId);
               return (
                 <li key={row.locationId + row.category} className="flex items-center justify-between gap-2">
                   <span>{location?.locationName ?? row.locationId}</span>
-                  <span className="font-mono font-semibold">
+                  <span className="font-mono font-semibold text-[#214b43]">
                     {row.quantity} {formatCategory(row.category)}
                   </span>
                 </li>
@@ -260,7 +253,7 @@ function DeliveryCard({ delivery }: { delivery: Delivery }) {
 
       {delivery.status === 'IN_TRANSIT' ? (
         <form
-          className="space-y-4 border-t border-[#e3eeef] pt-4"
+          className="space-y-4 border-t border-[#ebf2f3] pt-4"
           onSubmit={(event) => {
             event.preventDefault();
             action.mutate({
@@ -273,15 +266,10 @@ function DeliveryCard({ delivery }: { delivery: Delivery }) {
             });
           }}
         >
-          <div>
-            <h3 className="font-display text-base font-medium text-[#1b423a]">Confirm received quantities</h3>
-            <p className="text-xs text-[#5d7670]">
-              Match received counts against dispatched items. If any item is missing or damaged, adjust the count and note it below.
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold text-[#214b43]">Confirm received quantities</h3>
           <div className="grid gap-3 sm:grid-cols-3">
             {delivery.items.map((row) => (
-              <label key={row.category} className="rounded-xl border border-[#dce8e9] bg-[#f7fbfb] p-3 text-xs font-semibold text-[#1b423a]">
+              <label key={row.category} className="portal-card-subtle text-xs font-semibold text-[#214b43]">
                 <span className="capitalize">{formatCategory(row.category)}</span> received (of {row.quantity})
                 <input
                   className="portal-field mt-1.5 bg-white font-mono"
@@ -295,31 +283,31 @@ function DeliveryCard({ delivery }: { delivery: Delivery }) {
               </label>
             ))}
           </div>
-          <label className="block text-xs font-semibold text-[#1b423a]">
+          <label className="block text-xs font-semibold text-[#214b43]">
             Discrepancy or condition notes {needsNote ? '(required for shortfall)' : '(optional)'}
             <textarea
               className="portal-field mt-1 bg-white"
               required={needsNote}
               maxLength={500}
-              placeholder="Note missing counts or any damaged/wet garments"
+              placeholder="Note missing counts or damaged items"
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />
           </label>
           <Button variant={needsNote ? 'warm' : 'pine'} type="submit" disabled={action.isPending}>
-            <CheckCircle2 size={16} aria-hidden="true" />
-            {action.isPending ? 'Recording receipt…' : needsNote ? 'Confirm receipt with discrepancy' : 'Confirm full receipt'}
+            <CheckCircle2 size={15} aria-hidden="true" />
+            {action.isPending ? 'Recording receipt...' : needsNote ? 'Confirm with discrepancy' : 'Confirm full receipt'}
           </Button>
         </form>
       ) : (
-        <p className="text-sm font-medium text-[#3d5a53]">
+        <p className="text-sm font-medium text-[#3f5956]">
           <strong>Items:</strong>{' '}
           {(delivery.received ?? delivery.items).map((row) => `${row.quantity} ${formatCategory(row.category)}`).join(', ')}
         </p>
       )}
 
       {delivery.discrepancy && (
-        <p className="rounded-xl border border-[#e7c4c5] bg-[#fceeee] px-3.5 py-2.5 text-sm text-[#8d2327]">
+        <p className="rounded-lg border border-[#e6c6c4] bg-[#f9eceb] px-3.5 py-2.5 text-sm text-[#8e2e2b]">
           Reported discrepancy: {delivery.discrepancy}
         </p>
       )}
