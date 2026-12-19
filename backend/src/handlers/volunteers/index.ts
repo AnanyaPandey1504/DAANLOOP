@@ -89,6 +89,10 @@ export const assignBatch = handler(async (event, auth) => {
   if (isAdmin(auth) && !(await new CognitoDirectory().find('VOLUNTEER', volunteerId))?.active) throw new ValidationError('Choose an active volunteer.');
   return batchView(await collection.assignBatch(idFrom(event), { volunteerId }, batchActor(auth)));
 });
+export const cancelBatch = handler(async (event, auth) => {
+  if (!isAdmin(auth)) throw new ForbiddenError('Only an admin can cancel a collection batch.');
+  return batchView(await collection.cancelBatch(idFrom(event), batchActor(auth)));
+});
 export const collectBatch = handler(async (event, auth) => {
   const id = idFrom(event);
   const batch = await repository.getBatch(id);

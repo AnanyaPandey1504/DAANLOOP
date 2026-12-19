@@ -63,7 +63,7 @@ Groups multiple donations from a single drop location for one volunteer collecti
 | **GSI: `VolunteerBatchIndex`** | PK: `assignedVolunteerId` (`S`), SK: `createdAt` (`S`) | Volunteer's assigned collection tasks |
 | **GSI: `LocationBatchIndex`** | PK: `locationId` (`S`), SK: `createdAt` (`S`) | Admin location-wise collection history |
 
-**Attributes:** `batchId`, `locationId`, `donationIds` (`L`), `assignedVolunteerId`, `status` (`OPEN` | `ASSIGNED` | `COLLECTED` | `VERIFIED`), `collectedAt`, `verifiedAt`, `verifiedItems`, `rejectedItems`, `notes`, `createdAt`.
+**Attributes:** `batchId`, `locationId`, `donationIds` (`L`), `assignedVolunteerId`, `status` (`CREATED` | `ASSIGNED` | `COLLECTED` | `VERIFIED` | `PARTIALLY_VERIFIED` | `CANCELLED`), `verification`, `createdAt`, `updatedAt`. Cancellation is permitted only before collection and atomically releases all linked pending donations while preserving the batch history and audit record.
 
 ---
 

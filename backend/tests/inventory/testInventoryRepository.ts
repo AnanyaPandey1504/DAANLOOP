@@ -4,12 +4,14 @@ import {
   GetCommand,
 } from "@aws-sdk/lib-dynamodb";
 
-import { dynamoDBDocumentClient } from "../../src/config/dynamodb";
+import { dynamoDBDocumentClient, requireLocalDynamoDB } from "../../src/config/dynamodb";
 import { DynamoDBInventoryRepository } from "../../src/repositories/dynamodbInventoryRepository";
 import type { InventoryRecord } from "../../src/repositories/inventoryRepository";
 import type { StockAllocation } from "../../src/types/inventory.types";
 import type { ReservedAllocation } from "../../src/modules/ngo-requests/ngo-requests.types";
 import type { DeliveryDiscrepancyItem } from "../../src/modules/deliveries/deliveries.types";
+
+requireLocalDynamoDB();
 
 const TABLE_NAME =
   process.env.INVENTORY_TABLE_NAME || "DaanLoopInventory";

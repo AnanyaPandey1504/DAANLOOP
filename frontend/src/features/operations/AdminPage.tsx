@@ -136,11 +136,16 @@ function CollectionManagement({ batch, volunteers }: { batch: Batch; volunteers:
   return <article className="portal-panel space-y-3">
     <div className="flex flex-wrap justify-between gap-2"><h3 className="font-display text-lg font-semibold">{batch.locationId} · {batch.donationIds.length} donations</h3><span className="capitalize text-sm font-semibold">{batch.assigned && batch.status === 'CREATED' ? 'Assigned' : label(batch.status)}</span></div>
     <p className="break-all font-mono text-xs text-frost-muted">{batch.id}</p>
-    {batch.assigned ? <p className="text-sm">Assigned to {volunteers.find((actor) => actor.id === batch.assignedVolunteerId)?.name ?? batch.assignedVolunteerId}</p> :
+    {batch.assigned ? <p className="text-sm">Assigned to {volunteers.find((actor) => actor.id === batch.assignedVolunteerId)?.name ?? batch.assignedVolunteerId}</p> : batch.status === 'CREATED' ?
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); action.mutate({ path: '/collection-batches/' + batch.id + '/assign', body: { volunteerId: assigned } }); }}>
         <label className="text-sm font-semibold">Volunteer<select className="portal-field mt-1" required value={assigned} onChange={(event) => setAssigned(event.target.value)}><option value="">Select volunteer</option>{volunteers.filter((row) => row.active).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
         <Button type="submit" variant="pine" disabled={!assigned || action.isPending}>Assign collection</Button>
-      </form>}
+      </form> : null}
+    {batch.status === 'CREATED' && <Button variant="secondary" size="sm" disabled={action.isPending} onClick={() => {
+      if (window.confirm('Cancel this collection batch and release its donations for collection?')) {
+        action.mutate({ path: '/collection-batches/' + encodeURIComponent(batch.id) + '/cancel' });
+      }
+    }}>Cancel collection</Button>}
     {batch.inspections?.length ? <div className="space-y-2">{batch.inspections.map((inspection) => <div key={inspection.donationId} className="rounded-lg bg-snow p-3 text-sm">
       <p className="font-mono text-xs">{inspection.donationId}</p>
       {inspection.items.map((item) => <p key={item.category}>{label(item.category)} · {item.quantity} usable, {item.rejected} rejected {item.reason && ' (' + item.reason + ')'}</p>)}

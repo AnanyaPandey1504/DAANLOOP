@@ -165,7 +165,7 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
       const actor = requireRole('ADMIN', 'VOLUNTEER');
       if (method === 'GET' && resource === 'me') return accounts.publicAccount(actor);
       if (method === 'GET' && resource === 'tasks') return {
-        batches: [...batches.values()].filter((batch) => actor.role === 'ADMIN' || !batch.assignedVolunteerId || batch.assignedVolunteerId === actor.id).map(batchView),
+        batches: [...batches.values()].filter((batch) => actor.role === 'ADMIN' || batch.status === 'CREATED' || batch.assignedVolunteerId === actor.id).map(batchView),
         deliveries: [...deliveries.values()].filter((delivery) => actor.role === 'ADMIN' || delivery.assignedVolunteerId === actor.id).map(deliveryView),
       };
       if (method === 'GET' && resource === 'pending-donations') return activeDonations().filter((record) =>
@@ -208,7 +208,13 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
         return batchView(batch);
       }
       if (method === 'POST' && resource) {
+        if (entityId === 'cancel') requireRole('ADMIN');
         const batch = batches.get(resource) ?? fail(404, 'Batch not found.');
+        if (entityId === 'cancel') {
+          const updated = await collection.cancelBatch(resource);
+          await audit('COLLECTION_BATCH', resource, 'BATCH_CANCELLED', { volunteerId: updated.assignedVolunteerId });
+          return batchView(updated);
+        }
         if (entityId === 'assign') {
           if (batch.status !== 'CREATED') return fail(409, 'Batch is already assigned.');
           const input = z.object({ volunteerId: id.optional() }).parse(await ctx.jsonOrEmpty());

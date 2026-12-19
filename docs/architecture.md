@@ -159,7 +159,9 @@ Implemented events use source `blanket-run` and carry `{ eventId, entityId, occu
 | Event Type (`detail-type`) | Producer | Consumers |
 | :--- | :--- | :--- |
 | `DONATION_SUBMITTED` | Donation Submit Lambda | Notification Lambda (notify volunteers) |
-| `BATCH_CREATED` | Volunteer Batch Lambda | Notification Lambda (notify assigned volunteer) |
+| `BATCH_CREATED` | Volunteer Batch Lambda | Audit/Analytics consumer |
+| `BATCH_ASSIGNED` | Collection Assign Lambda | Notification Lambda (notify assigned volunteer) |
+| `BATCH_CANCELLED` | Collection Cancel Lambda | Notification Lambda (notify previously assigned volunteer, if any) |
 | `BATCH_COLLECTED` | Volunteer Batch Lambda | Audit/Analytics consumer |
 | `BATCH_VERIFIED` | Batch Verify Lambda | Notification Lambda (notify admins) |
 | `NGO_REQUEST_SUBMITTED` | NGO Request Lambda | Notification Lambda (notify admins) |

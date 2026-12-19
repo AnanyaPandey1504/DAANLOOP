@@ -21,7 +21,7 @@ export interface Batch {
   assigned: boolean;
   assignedVolunteerId?: string;
   inspections?: { donationId: string; items: { category: string; quantity: number; rejected: number; reason?: string }[] }[];
-  status: 'CREATED' | 'COLLECTED' | 'VERIFIED';
+  status: 'CREATED' | 'COLLECTED' | 'VERIFIED' | 'CANCELLED';
 }
 
 export interface Delivery {

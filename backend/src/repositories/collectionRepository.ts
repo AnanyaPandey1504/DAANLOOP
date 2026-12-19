@@ -38,6 +38,9 @@ export interface CollectionRepository {
     actor?: BatchActor
   ): Promise<CollectionBatch | null>;
 
+  // Cancel an uncollected batch and release all its donation claims atomically.
+  cancelBatch(batchId: string, actor?: BatchActor): Promise<CollectionBatch | null>;
+
   // Save verification results and update batch status
   saveVerification(
     batchId: string,
