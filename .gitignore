@@ -39,3 +39,6 @@ coverage/
 
 # DynamoDB Local runtime metadata
 /dynamodb-local-metadata.json
+
+# Generated AWS deployment artifacts and environment-specific outputs
+.deployment/

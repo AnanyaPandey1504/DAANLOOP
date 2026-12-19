@@ -81,7 +81,9 @@ The test creates isolated temporary tables only on localhost and deletes them wh
 
 ### AWS handoff
 
-The Lambda code, [API route manifest](infrastructure/api-routes.json) and [table schemas](infrastructure/table-schemas.json) are available for deployment integration. The next phase must provision private S3, Secrets Manager, Cognito, API Gateway, DynamoDB, EventBridge, SQS, CloudWatch and least-privilege IAM, configure environment variables and retention policies, and verify the live services. The Cognito redirect URI is `/auth/callback` and the logout URI is `/login`.
+The Lambda code, [API route manifest](infrastructure/api-routes.json) and [table schemas](infrastructure/table-schemas.json) are available for AWS deployment. The Mumbai staging database and photo storage stacks have been provisioned; the remaining infrastructure and frontend publishing steps are defined in the CDK handoff. The Cognito redirect URI is `/auth/callback` and the logout URI is `/login`.
+
+For the existing Mumbai staging deployment, follow the [AWS deployment handoff](setup.md). It provides the remaining CDK stacks, packaging and publishing commands, and teammate access setup.
 
 The local workflow creates no AWS resources.
 

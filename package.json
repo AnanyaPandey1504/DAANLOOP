@@ -16,5 +16,9 @@
     "dev:backend": "npm --workspace backend run dev",
     "test:dynamodb": "npm --workspace backend run build && node backend/test/dynamodb-workflow.mjs",
     "verify:routes": "npm --workspace backend run build && node backend/test/verify-routes.mjs"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "esbuild@0.25.12": true
   }
 }
