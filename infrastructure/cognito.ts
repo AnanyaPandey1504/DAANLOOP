@@ -39,6 +39,8 @@ const client = pool.addClient('FrontendClient', {
   userPoolClientName: 'daanloop-staging-web',
   generateSecret: false,
   preventUserExistenceErrors: true,
+  authFlows: { userPassword: true, userSrp: true, custom: true },
+  enableTokenRevocation: true,
   supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.COGNITO],
   oAuth: {
     flows: { authorizationCodeGrant: true },

@@ -137,5 +137,56 @@ async function checkWorkflow(base) {
     { available: counts.available - initial, reserved: counts.reserved, pickedUp: counts.pickedUp, inTransit: counts.inTransit, delivered: counts.delivered, missing: counts.missing },
     { available: 1, reserved: 0, pickedUp: 0, inTransit: 0, delivered: 0, missing: 1 },
   );
+  const password = 'LocalTest#Password123';
+  const registration = {
+    role: 'VOLUNTEER',
+    name: 'New Volunteer',
+    email: 'new-volunteer@example.test',
+    phone: '+91 98765 43210',
+    affiliation: 'Campus CSE',
+    campusId: '2428CSE1292',
+    preferredLocation: 'LOC-01',
+    availability: 'Evenings',
+    password,
+    message: 'I can help.',
+  };
+  const ngoRegistration = {
+    ...registration,
+    role: 'NGO',
+    email: 'ngo-application@example.test',
+    affiliation: 'Winter Aid',
+    registrationNumber: '80G-2026-01',
+    address: 'Sector 62, Noida',
+  };
+  assert.deepEqual(await api('/v1/registration-requests', { body: registration, status: 202 }), { submitted: true });
+  await api('/v1/registration-requests', { body: { ...registration, email: registration.email.toUpperCase() }, status: 202 });
+  await api('/v1/registration-requests', { body: ngoRegistration, status: 202 });
+  await api('/v1/registration-requests', { body: { ...registration, role: 'ADMIN' }, status: 400 });
+  await api('/v1/registration-requests', { body: { ...registration, password: 'short' }, status: 400 });
+  await api('/v1/admin/registration-requests', { status: 401 });
+  await api('/v1/admin/registration-requests', { ...volunteer, status: 403 });
+  const registrations = await api('/v1/admin/registration-requests', roles);
+  assert.equal(registrations.length, 2);
+  const dashboardWithRegs = await api('/v1/admin/dashboard', roles);
+  assert.equal(dashboardWithRegs.registrations.length, 2);
+  const volunteerRegistration = registrations.find((row) => row.role === 'VOLUNTEER');
+  const ngoRequest = registrations.find((row) => row.role === 'NGO');
+  assert.equal(volunteerRegistration.passwordConfigured, true);
+  assert.equal('password' in volunteerRegistration, false);
+  const approveRegistration = '/v1/admin/registration-requests/' + volunteerRegistration.requestId + '/approve';
+  // Pending applicant cannot sign in before admin approves, even with their own chosen password.
+  await api('/v1/auth/login', { body: { email: registration.email, password }, status: 401 });
+  await api(approveRegistration, { ...ngo, method: 'POST', status: 403 });
+  // Admin approves with one click — no password needed because the applicant already configured it.
+  const approvedRegistration = await api(approveRegistration, { ...roles, method: 'POST' });
+  assert.equal(approvedRegistration.status, 'APPROVED');
+  assert.equal((await api(approveRegistration, { ...roles, method: 'POST' })).accountId, approvedRegistration.accountId);
+  // Once approved, applicant signs in with the password they entered during signup.
+  assert.equal((await api('/v1/auth/login', { body: { email: registration.email, password } })).role, 'VOLUNTEER');
+  const rejectedRegistration = await api('/v1/admin/registration-requests/' + ngoRequest.requestId + '/reject', { ...roles, method: 'POST' });
+  assert.equal(rejectedRegistration.status, 'REJECTED');
+  await api('/v1/auth/login', { body: { email: ngoRegistration.email, password }, status: 401 });
+  await api('/v1/admin/registration-requests/' + ngoRequest.requestId + '/approve', { ...roles, method: 'POST', status: 409 });
+  console.log('Registration workflow passed: applicant password staging, duplicate handling, role restrictions, approval, rejection and sign-in.');
   console.log('Local API smoke passed: donor, sanitized photo, tracking, role access, idempotency, inventory, request approval and receipt.');
 }

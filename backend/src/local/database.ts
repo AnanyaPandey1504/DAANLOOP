@@ -8,7 +8,7 @@ const tables = [
   'Locations', 'Donations', 'DonationDrafts', 'DonationPhotos', 'DraftPhotos',
   'TrackingTokens', 'DonationSubmissions', 'CollectionBatches', 'Inventory',
   'NgoRequests', 'Deliveries', 'Notifications', 'AuditLogs', 'IdempotencyKeys',
-  'StaffAccounts', 'StaffSessions',
+  'StaffAccounts', 'StaffSessions', 'RegistrationRequests',
 ] as const;
 type TableName = typeof tables[number];
 

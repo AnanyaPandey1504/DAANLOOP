@@ -280,6 +280,61 @@ describe('Security & AWS Production Fixes', () => {
         directory.create('NGO', { name: 'Weak', email: 'weak@example.com', password: 'weakpassword' })
       ).rejects.toBeInstanceOf(ValidationError);
     });
+
+    it('stages pending accounts disabled before password setup, activates on approval, and guards pending deletion', async () => {
+      process.env.COGNITO_USER_POOL_ID = 'ap-south-1_TestPool';
+      const directory = new CognitoDirectory();
+      const sendMock = vi.fn();
+      (directory as unknown as { client: { send: typeof sendMock } }).client = { send: sendMock };
+
+      sendMock
+        .mockResolvedValueOnce({
+          User: {
+            Username: 'pending@example.com',
+            Attributes: [{ Name: 'sub', Value: 'sub-pending-1' }],
+          },
+        })
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({});
+
+      const staged = await directory.createPending({
+        name: 'Pending Vol',
+        email: 'Pending@Example.com',
+        password: 'Strong#Password1',
+      });
+      expect(staged).toEqual({ id: 'sub-pending-1', username: 'pending@example.com' });
+      // Must disable BEFORE setting the permanent password and must NOT assign any group yet.
+      expect(sendMock.mock.calls.map((c) => c[0].constructor.name)).toEqual([
+        'AdminCreateUserCommand',
+        'AdminDisableUserCommand',
+        'AdminSetUserPasswordCommand',
+      ]);
+
+      // Refuses to delete a user that already belongs to a role group.
+      sendMock.mockReset();
+      sendMock.mockResolvedValueOnce({ Groups: [{ GroupName: 'VOLUNTEER' }] });
+      await directory.deletePending('pending@example.com');
+      expect(sendMock).toHaveBeenCalledTimes(1);
+
+      // Deletes an ungrouped pending user cleanly.
+      sendMock.mockReset();
+      sendMock.mockResolvedValueOnce({ Groups: [] }).mockResolvedValueOnce({});
+      await directory.deletePending('pending@example.com');
+      expect(sendMock.mock.calls.map((c) => c[0].constructor.name)).toEqual([
+        'AdminListGroupsForUserCommand',
+        'AdminDeleteUserCommand',
+      ]);
+
+      // Activates pending user by adding role group then enabling.
+      sendMock.mockReset();
+      sendMock.mockResolvedValueOnce({}).mockResolvedValueOnce({});
+      const active = await directory.activatePending('NGO', 'pending@example.com', 'sub-pending-1');
+      expect(active.active).toBe(true);
+      expect(sendMock.mock.calls.map((c) => c[0].constructor.name)).toEqual([
+        'AdminAddUserToGroupCommand',
+        'AdminEnableUserCommand',
+      ]);
+    });
   });
 
   describe('NGO Request Validation, Deliveries Discrepancy & Admin Ops', () => {

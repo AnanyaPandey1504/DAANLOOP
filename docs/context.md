@@ -1,240 +1,167 @@
-# Blanket Run — Product & Engineering Context
+# Blanket Run — Product and engineering context
 
-> **Subtitle:** Anonymous Campus Clothing Donation & Distribution Platform  
-> **Repository:** `DAANLOOP` (`frontend/`, `backend/`, `infrastructure/`, `docs/`)
+> Repository `DAANLOOP` · Anonymous campus clothing donation and distribution platform
+>
+> Updated 20 December 2026 (IST), after the staging deployment, registration update and direct Cognito login verification.
 
----
+## 1. Project purpose
 
-## 1. Executive Summary
+Blanket Run connects anonymous campus clothing donors, student volunteers, administrators and partner NGOs. Donors scan a location QR code, declare garment quantities, upload a photo and receive a donation ID and private tracking token. Volunteers physically collect and inspect donations. Only usable verified clothing enters inventory, which NGOs can request and administrators allocate to deliveries.
 
-**Blanket Run** is a campus-based clothing donation and distribution platform connecting **anonymous donors**, **volunteers**, **administrators**, and **NGOs** across three fixed campus drop points.
+The project is a React and TypeScript frontend, Node.js and TypeScript backend and AWS CDK infrastructure. The local workflow runs with SQLite, including photographs, staff accounts and the complete operational workflow. The AWS staging deployment uses DynamoDB, S3, Cognito, API Gateway, Lambda and Amplify.
 
-Donors scan a location-specific QR code, declare clothing categories and quantities, capture a mandatory photograph, and submit without creating an account or sharing personal information. In return, they receive a public **Donation ID** and a private, non-identifying **Tracking Token**.
+## 2. Current state and decisions
 
-Volunteers batch-collect donations by drop location, physically inspect and verify usable items, and commit only verified usable stock to live inventory. NGOs request from verified available inventory, admins approve/allocate stock with atomic concurrency controls, and volunteers execute tracked deliveries confirmed by NGOs.
+| Component | Current state |
+| --- | --- |
+| Environment | Staging in Asia Pacific (Mumbai), `ap-south-1` |
+| Website | [Amplify staging](https://staging.d31dx9753ymi55.amplifyapp.com/) |
+| API base | `https://klmv9sn08h.execute-api.ap-south-1.amazonaws.com/staging/v1` |
+| Infrastructure | Six successful CloudFormation stacks, including `CDKToolkit` |
+| Database | Eleven active DynamoDB tables, including `RegistrationRequests` |
+| Backend | 62 REST routes, 63 Lambda functions, EventBridge bus and scheduled retry, SQS DLQ, 64 log groups and two alarms |
+| Auth | Existing Cognito user pool and public app client, three role groups, direct password sign-in with token revocation |
+| Frontend | Amplify `daanloop-staging` application, `staging` branch, deployment job 7 succeeded |
+| Admin access | Initial application administrator exists and was confirmed enabled in Cognito |
+| Domain | Amplify default HTTPS URL in use. No custom domain association configured |
+| Release | Staging deployed. A full signed-in donation-to-delivery walkthrough and separate production environment remain |
 
-**Core Principle:** Unverified donor declarations never enter available inventory, and donor anonymity is strictly preserved end-to-end.
+Public deployment identifiers are available in CloudFormation outputs. AWS IAM deployment identities and Cognito application accounts serve different purposes. The administrator controls the application through Cognito and holds no AWS permissions merely by belonging to `ADMIN`. Credentials, private tokens, tracking pepper values and AWS session details belong outside this repository.
 
----
+[Deployment runbook](../setup.md) explains the actual repeated-deployment procedure.
 
-## 2. Core Objectives & Non-Negotiables
+### Completed milestones
 
-- **Zero-PII Donor Experience:** No accounts, names, emails, phone numbers, or persistent device fingerprinting for donors.
-- **Physical Drop-Point Binding:** Donations are tied to one of three fixed campus locations via QR code (never free-text or manual dropdown).
-- **Mandatory Photographic Evidence:** Submissions cannot be finalized until a valid image is uploaded to private S3 storage.
-- **Strict Inventory Integrity:** Only physically verified, usable clothing enters `AVAILABLE` inventory; discrepancies between declared and verified counts are audited.
-- **Grouped Volunteer Operations:** Pending donations are aggregated by location and category for batch collection and bulk verification.
-- **Concurrency-Safe Allocation:** Atomic DynamoDB transactions prevent double-reservation or double-deduction under concurrent NGO requests or retried API calls.
-- **End-to-End Auditability:** Every state change and staff action is logged in an immutable audit timeline without ever recording donor identity.
+- Reviewed the PR and integrated application, infrastructure and security fixes into the main codebase.
+- Established the CDK bootstrap in Mumbai and deployed the original ten tables, three seeded campus locations, private photo bucket and tracking secret.
+- Enabled individual teammate deployment access and used the existing CDK deployment roles to provision Amplify hosting, Cognito and the backend.
+- Completed initial Amplify publishing. Early Windows-created archives returned HTTP 404 because their paths included `./` prefixes or backslashes. Normalized archives with root `index.html` and forward-slash relative asset paths resolved the problem.
+- Designed themed role-specific signup and login screens matching the existing winter hero and added public registration requests for Volunteer and NGO applicants.
+- Added the eleventh DynamoDB table, four registration API endpoints, admin approval/rejection UI and local SQLite parity. Deployed and verified public registration, duplicate handling, authorization and database persistence with temporary test records, then removed those records.
+- Replaced regular Cognito hosted-page sign-in with an in-app credential form using Cognito `InitiateAuth` and `USER_PASSWORD_AUTH`. Updated the existing Cognito client to permit the flow, published the frontend and verified first-time password activation, direct login, a live authenticated volunteer dashboard and token revocation using an isolated temporary account. The temporary account was removed.
+- Provisioned the first application administrator with a temporary password. Cognito subsequently reported the account as enabled and `CONFIRMED`.
 
----
+### Verification evidence
 
-## 3. User Roles & Access Boundaries
+- Frontend TypeScript and production Vite build passed.
+- Local SQLite workflow, persistence, registration approval/rejection, duplicate application handling and role isolation tests passed.
+- Backend suite with DynamoDB Local passed all 170 tests, using isolated temporary tables (Cognito and S3 integrations mocked where appropriate).
+- CDK synthesis and backend template verification passed for 62 REST integrations and two event consumers. The staging backend stack has 493 CloudFormation resources.
+- Live AWS registration tests verified both roles, duplicate requests, rejection of public ADMIN applications and authorization on admin review endpoints.
+- Live direct authentication completed a temporary-password challenge, fetched protected volunteer tasks and revoked the refresh token on sign-out. Browser navigation remained on the DAANLOOP origin.
+- The final Amplify archive's 36 checked files and routes matched the served build. Health, locations, CORS, protected-route denial and frontend routing passed the deployment smoke check.
 
-| Role | Auth Method | Core Capabilities | Strict Restrictions |
-| :--- | :--- | :--- | :--- |
-| **Anonymous Donor** | None (public QR + private tracking token) | Submit donation with mandatory photo, receive Donation ID + secret token, check own donation status via token | Cannot view other donations, inventory, or internal notes |
-| **Volunteer** | Amazon Cognito (`VOLUNTEER` group) | View pending queue by location & photos, create/accept collection batches, confirm collection & physical verification, execute assigned NGO deliveries | Cannot view donor tracking tokens/hashes; cannot approve NGO requests or manage users |
-| **Administrator** | Amazon Cognito (`ADMIN` group) | Full operational oversight, manage volunteers/NGOs/locations/QR codes, approve/partially approve/reject NGO requests, release reservations, assign tasks, view audit logs & analytics | Cannot access raw donor tracking tokens or token hashes |
-| **NGO** | Amazon Cognito (`NGO` group, admin-approved) | Browse verified `AVAILABLE` inventory, submit/cancel requests, track deliveries, confirm receipt & report discrepancies | Cannot see unverified stock, donor tracking tokens, or private donation photos |
+Full production readiness requires the remaining acceptance walkthrough and operational decisions in section 10. No automatic GitHub Actions deployment is configured. Code was deployed from the working repository, so the source changes and docs need to be committed and integrated into the shared branch before teammates deploy from GitHub.
 
----
+## 3. Core objectives and access boundaries
 
-## 4. Fixed Campus Drop Locations
+- Donors submit anonymously. Their name, email, account, phone or identity is never requested. The donor tracking token stays private and its HMAC is isolated in `TrackingTokens`.
+- Location binding uses a server-resolved opaque QR reference. QR rotation invalidates the previously printed code. Volunteers establish physical collection and garment condition.
+- Mandatory images are uploaded to a private S3 staging key. Submission validates actual file size and type, re-encodes the image with Sharp, and stores a sanitized JPEG before inventory work begins.
+- Every stock movement uses conditional writes and DynamoDB transactions. Only usable verified items and audited adjustments enter available stock.
+- Staff and NGO actions are authorized by the real Cognito group and handler-level resource ownership. The frontend role selector is a navigation preference. API Gateway validates the ID token against the application client. Selecting a role or changing a URL grants no privileges.
 
-| Location ID | Location Name | QR Behavior |
-| :--- | :--- | :--- |
-| `LOC-01` | Girls' Hostel | Encodes opaque `qrReference` mapped server-side to `LOC-01` |
-| `LOC-02` | Boys' Hostel | Encodes opaque `qrReference` mapped server-side to `LOC-02` |
-| `LOC-03` | Residential Area | Encodes opaque `qrReference` mapped server-side to `LOC-03` |
+| Role | Capabilities | Boundaries |
+| --- | --- | --- |
+| Anonymous donor | Scan QR, submit photos and item counts, track their donation with the private receipt | Cannot access staff portals, other donations, internal inventory or private photos |
+| Applicant | Submit a volunteer or NGO registration request | Request grants no account access until approved. ADMIN registration is unavailable publicly |
+| Volunteer | View pending donations by location, form collection batches, inspect assigned donations, verify usable counts, collect and dispatch assigned deliveries | Cannot approve applications or stock requests, manage staff, or access tracking secrets |
+| Administrator | Review registrations, provision/disable volunteers and NGOs, manage locations and stock, approve NGO requests, manage collections and deliveries, view audit/analytics | Application privileges are limited by backend role policies. Tracking token hashes and pepper remain isolated |
+| NGO | Browse verified available inventory, request stock, cancel eligible requests, view own deliveries, confirm receipt or report discrepancies | Cannot see unverified stock, other NGOs' private data, donor photos or tracking secrets |
 
-- Scanning opens the donor flow with the location pre-bound and locked.
-- Using an opaque `qrReference` (separate from `locationId`) allows admins to rotate a QR code if abused without breaking historical location analytics.
-- **Security Note:** QR codes identify the intended drop point, not cryptographic proof of physical presence. Physical verification by volunteers is the trust boundary.
+## 4. Authentication and registration
 
----
+The frontend uses the existing winter visual identity: snow-blue backgrounds, pine-green controls, Fraunces display typography, Source Sans 3 form text, the local Merry Cold font, winter illustrations and reduced-motion support. Routes `/login?role=volunteer`, `/login?role=ngo` and `/login?role=admin` display a shared role-aware login screen. `/signup?role=volunteer` and `/signup?role=ngo` display distinct affiliation fields.
 
-## 5. End-to-End Workflows
+### Applicant approval
 
-### Phase A: Anonymous Donation Submission
-1. Donor scans location QR code → frontend resolves `qrReference` via API and locks the location.
-2. Donor selects clothing categories and adjusts quantities (`+`/`-`).
-3. Frontend creates a `DRAFT` donation (`POST /v1/donations`) and requests a short-lived presigned S3 upload URL (`POST /v1/donations/{id}/photo-upload`).
-4. Donor captures a fresh photo → frontend uploads directly to private S3 (enforcing MIME type and max file size).
-5. Donor submits (`POST /v1/donations/{id}/submit` with an `Idempotency-Key`).
-6. Backend verifies the S3 object exists (`HeadObject`), strips EXIF metadata (e.g., GPS tags) asynchronously or on ingest to protect donor anonymity, transitions status to `PENDING_COLLECTION`, generates a cryptographically random tracking token, stores only its keyed hash, and returns `{ donationId, trackingToken }` **once**.
-7. EventBridge emits `DONATION_SUBMITTED` → notifies volunteers.
+1. Volunteer or NGO enters their name, email, campus/organization affiliation and optional message.
+2. `POST /v1/registration-requests` validates the input, normalizes email and conditionally stores a `PENDING` request in `RegistrationRequests`. Duplicate email submissions receive the same accepted response without exposing whether a record exists. No password is collected at signup.
+3. An authenticated admin opens **Admin → Registrations**, verifies the request and chooses approve/create account or reject.
+4. Approval claims the pending request with status `APPROVING`, provisions an account in Cognito using the approved role, then records `APPROVED` and an audit event in a DynamoDB transaction. The existing directory provisioning flow uses an administrator-selected compliant initial password. The admin securely communicates account access to the applicant. Rejection writes `REJECTED` and an audit record. No automatic registration-approval email is configured.
+5. If an approval is interrupted, the admin can reopen the Registrations section after two minutes and retry. The recovery path checks for an already-provisioned active account of the correct role and finishes the review. The directory remains available to inspect and manage accounts.
 
-### Phase B: Grouped Volunteer Collection
-1. Volunteer logs in and views pending donations grouped by location and aggregated by category (with counts, pending age, and photos).
-2. Volunteer creates or accepts a **Collection Batch** for a location (`POST /v1/volunteer/batches`).
-3. Volunteer visits the drop point, collects items, and confirms physical pickup (`PATCH /v1/volunteer/batches/{id}/collect`).
-4. Donations in the batch transition to `COLLECTED`.
+### Direct login
 
-### Phase C: Physical Verification & Inventory Commit
-1. Volunteer inspects collected items, records actual usable quantities and rejected/damaged quantities (`PATCH /v1/volunteer/batches/{id}/verify` with `Idempotency-Key`).
-2. System compares declared vs. verified counts and logs discrepancies for auditing.
-3. Only **usable verified quantities** are atomically added to `verifiedQuantity` and `availableQuantity` in Inventory.
-4. **Bulk Attribution Rule:** When multiple anonymous donations are combined in a batch and per-donation attribution is impossible, verified counts are recorded at the **batch level** rather than fabricated per donor; linked donations transition to `VERIFIED` / `COMPLETED` (or `PARTIALLY_VERIFIED` if discrepancies exist).
+- The browser sends email and password directly to Cognito over HTTPS via the AWS SDK. It uses `USER_PASSWORD_AUTH` on a public app client with no embedded client secret or AWS credentials.
+- The application handles temporary-password activation, supported code challenges, password reset and sign-out within its own themed UI. Password reset relies on Cognito account recovery and a verified email address.
+- Successful login uses the ID token's Cognito group to choose `/admin`, `/volunteer` or `/ngo`. Sessions are tab-scoped in `sessionStorage`. Expired sessions require signing in again. Sign-out clears the local session and revokes the refresh token.
+- The legacy OAuth callback/logout configuration remains available for earlier hosted-page sessions. New sign-ins use direct authentication.
+- Cognito requires at least ten password characters, an uppercase letter, a lowercase letter, a number and a symbol. Temporary passwords expire after seven days. The first administrator was created with a temporary password and must choose their own permanent password at sign-in.
+- Local demo authentication is enabled only on loopback in Vite development mode with `VITE_ENABLE_DEMO_AUTH=true` and the local API. The Amplify build explicitly disables it.
 
-### Phase D: NGO Request & Atomic Reservation
-1. NGO browses verified `AVAILABLE` inventory and submits a request (`POST /v1/ngo-requests`, optionally marked `urgent`).
-2. Admin reviews stock and approves, partially approves, or rejects (`PATCH /v1/admin/ngo-requests/{id}/approve` or `reject`).
-3. On approval, a DynamoDB `TransactWriteItems` operation conditionally checks `availableQuantity >= approvedQty`, decrements `availableQuantity`, increments `reservedQuantity`, updates request status, and writes an audit record.
-4. Admin creates a delivery task (`POST /v1/admin/deliveries`) and assigns a volunteer.
-5. **Dynamic Reallocation:** If an NGO cancels before dispatch (or admin releases a stalled reservation), reserved stock is atomically returned to `AVAILABLE` after confirming physical stock.
+## 5. Campus drop locations
 
-### Phase E: Delivery & Receipt Confirmation
-1. Assigned volunteer picks up reserved stock (`PICKED_UP`) and marks dispatch (`PATCH /v1/deliveries/{id}/dispatch` → `IN_TRANSIT`).
-2. NGO confirms receipt (`PATCH /v1/deliveries/{id}/confirm` with `Idempotency-Key`) or flags a discrepancy (`PATCH /v1/deliveries/{id}/discrepancy`).
-3. On confirmation, a single atomic transaction moves quantities from `inTransitQuantity` → `deliveredQuantity`, marks delivery `DELIVERED`, marks the parent NGO request `COMPLETED`, and logs the audit event.
+| ID | Location | Binding |
+| --- | --- | --- |
+| `LOC-01` | Girls' Hostel | Opaque QR reference resolves to the active location |
+| `LOC-02` | Boys' Hostel | Opaque QR reference resolves to the active location |
+| `LOC-03` | Residential Area | Opaque QR reference resolves to the active location |
 
----
+Administrators open **Directory → Drop points → Show QR** to print, download or rotate location QR codes and update storage notes. The live QR targets use the deployed frontend origin. Students may scan using the native phone camera or application QR scanner. Browser camera access requires a secure context. Existing donor tracking receipts remain valid independently of QR rotation.
 
-## 6. State Lifecycles & Invariants
+## 6. Operational workflow and states
 
-### Donation Lifecycle
-`DRAFT` *(TTL auto-cleaned if abandoned)* → `SUBMITTED` / `PENDING_COLLECTION` → `COLLECTED` → `VERIFIED` | `PARTIALLY_VERIFIED` | `REJECTED` → `COMPLETED`
+1. **Donate.** Resolve the location with `GET /v1/locations/resolve/{qrReference}`, create a draft with `POST /v1/donations`, request an upload URL using `POST /v1/donations/{id}/photo-upload`, upload the image and submit through `POST /v1/donations/{id}/submit`. The client sends the draft credential in `X-Donation-Draft` and a unique `Idempotency-Key` for submission. The donor receives the private tracking token once. `POST /v1/donations/track` returns the sanitized donation status.
+2. **Collect.** Volunteer uses `GET /v1/volunteers/pending-donations` filtered by location, creates a batch with `POST /v1/collection-batches`, assigns or claims it using `/assign` and confirms pickup using `/collect`. Admin may cancel an uncollected batch via `/cancel`, releasing the donation claims.
+3. **Verify.** Volunteer inspects each selected donation and submits per-donation/category usable and rejected quantities through `POST /v1/collection-batches/{id}/verify`. An atomic transaction changes the donation and batch states and credits verified quantities into location/category/status inventory records. Rejected garments stay outside available stock.
+4. **Request and allocate.** An NGO browses `GET /v1/ngos/inventory` and submits `POST /v1/ngos/requests`. An admin reviews in Requests and uses `POST /v1/admin/requests/{id}/approve` or `/reject`. Approval reserves verified stock using location-level allocations. Cancellation before delivery creation releases an eligible reservation atomically.
+5. **Deliver.** Admin creates a delivery with `POST /v1/admin/deliveries` and assigns a volunteer via `/assign`. The volunteer records `/v1/volunteers/deliveries/{id}/pickup` and `/dispatch`. The owning NGO records `/v1/ngos/deliveries/{id}/confirm` or `/discrepancy`, completing the request and accounting for received and missing stock. Notifications are processed through EventBridge and stored per user.
 
-### Inventory Quantity States (Per Category)
-Every category maintains the invariant:
-```text
-verifiedQuantity = availableQuantity + reservedQuantity + pickedUpQuantity + inTransitQuantity + deliveredQuantity (+ audited adjustments)
-```
-All quantity fields must remain `>= 0` at all times via DynamoDB condition expressions.
+| Entity | States |
+| --- | --- |
+| Donation | `DRAFT`, `PENDING_COLLECTION`, `COLLECTED`, `VERIFIED`, `PARTIALLY_VERIFIED`, `REJECTED`, `COMPLETED` |
+| Batch | `CREATED`, `ASSIGNED`, `COLLECTED`, `VERIFIED`, `PARTIALLY_VERIFIED`, `CANCELLED` |
+| Inventory | Separate stock rows for `AVAILABLE`, `RESERVED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `MISSING` |
+| NGO stock request | `PENDING`, `APPROVED`, `PARTIALLY_APPROVED`, `REJECTED`, `CANCELLED`, `COMPLETED` |
+| Delivery | `PENDING_ASSIGNMENT`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `DISCREPANCY` |
+| Registration | `PENDING`, `APPROVING`, `APPROVED`, `REJECTED` |
 
-### Controlled Clothing Categories (Initial Taxonomy)
-Validated centrally via Zod (shared across frontend and backend):
-`shirts`, `jeans`, `trousers`, `sweaters`, `jackets`, `blankets`, `shawls`, `kids_wear`, `other` *(extensible via config)*.
+Inventory quantities are nonnegative. Stock movements conserve the total verified quantity across all statuses, including missing items, subject to recorded admin adjustments.
 
----
+## 7. AWS and data architecture
 
-## 7. Target Architecture (AWS Serverless)
+| Layer | Implementation |
+| --- | --- |
+| Frontend | React, TypeScript, Vite, Amplify static hosting |
+| Local backend | Node.js 24, TypeScript, SQLite, Sharp, local dev-only identity provider |
+| Cloud API | Regional API Gateway REST API with Cognito authorizer, 50 requests/sec and 100 burst staging throttling |
+| Compute | Node.js 24 Linux x64 Lambda handlers and Zod validation |
+| Data | Eleven on-demand DynamoDB tables with domain-specific keys and indexes, conditional writes and TTL |
+| Storage | Private SSE-S3 bucket with managed lifecycle for abandoned staging uploads, Secrets Manager tracking pepper |
+| Events | EventBridge domain bus, transactional audit outbox, five-minute retry rule, SQS DLQ |
+| Monitoring | CloudWatch access and Lambda logs, retention and alarms for API server errors and DLQ messages |
+| Optional protection | Regional WAF managed rules and IP rate limit are implemented behind the `--waf` deployment flag. WAF is not currently deployed |
 
-| Layer | Technology | Responsibility |
-| :--- | :--- | :--- |
-| **Frontend** | React + TypeScript on **AWS Amplify** | Donor QR flow, Volunteer, Admin, and NGO dashboards |
-| **Auth** | **Amazon Cognito** | Staff/NGO authentication, JWT issuance, RBAC groups (`ADMIN`, `VOLUNTEER`, `NGO`) |
-| **API** | **Amazon API Gateway (REST)** | `/v1` routing, Cognito authorizer for staff routes, throttling/WAF for anonymous routes |
-| **Compute** | **AWS Lambda (Node.js + TypeScript)** | Domain logic, presigned URLs, transactions, token hashing, event publishing |
-| **Validation** | **Zod** | Request/response schemas, category & quantity bounds, state transition guards |
-| **Database** | **Amazon DynamoDB** | Core entities, conditional writes, `TransactWriteItems`, TTL for drafts & idempotency keys |
-| **Storage** | **Amazon S3 (Private)** | Donor photos & optional delivery evidence; short-lived presigned upload/read URLs; EXIF stripping |
-| **Events** | **Amazon EventBridge** | Decoupled domain events (`DONATION_SUBMITTED`, `INVENTORY_VERIFIED`, `NGO_REQUEST_APPROVED`, `DELIVERY_CONFIRMED`, etc.) feeding notifications & analytics |
+Data entities are `Locations`, `Donations`, `TrackingTokens`, `IdempotencyKeys`, `CollectionBatches`, `Inventory`, `NgoRequests`, `Deliveries`, `Notifications`, `RegistrationRequests`, and `AuditLogs`. Staff credentials belong to Cognito. Local staff credentials use salted password hashes. Applicant PII is stored separately from anonymous donor data and accessible only through authorized admin review. The authoritative key definitions live in [table-schemas.json](../infrastructure/table-schemas.json).
 
----
+See [database.md](database.md) for field and transaction definitions, [architecture.md](architecture.md) for the topology and security model and [api.md](api.md) for all REST routes, idempotency and payload contracts. [api-routes.json](../infrastructure/api-routes.json) is the actual deployed route manifest and IAM is defined by [permissions.ts](../infrastructure/permissions.ts).
 
-## 8. Data Model (DynamoDB Entities)
+## 8. Team workflow
 
-1. **`Locations`**: `locationId` (PK), `locationName`, `qrReference` (GSI), `active`, `createdAt`
-2. **`Donations`**: `donationId` (PK), `locationId` (GSI with `status`), `declaredItems`, `photoKey`, `status`, `submittedAt`, `collectionBatchId`, `verifiedItems`, `verifiedAt`, `ttl` *(for `DRAFT` cleanup)*
-3. **`TrackingTokens`**: `tokenHash` (PK — HMAC-SHA256 with server pepper), `donationId`, `createdAt`, `expiresAt` *(isolated IAM policy; never readable by staff/NGO endpoints)*
-4. **`CollectionBatches`**: `batchId` (PK), `locationId`, `donationIds`, `assignedVolunteerId`, `status`, `collectedAt`, `verifiedItems`, `rejectedItems`, `createdAt`
-5. **`Inventory`**: `inventoryId` / `category` (PK), `verifiedQuantity`, `availableQuantity`, `reservedQuantity`, `pickedUpQuantity`, `inTransitQuantity`, `deliveredQuantity`, `version`, `updatedAt`
-6. **`NgoRequests`**: `requestId` (PK), `ngoId` (GSI), `requestedItems`, `approvedItems`, `reservedItems`, `urgent`, `status`, `requestedAt`, `approvedAt`
-7. **`Deliveries`**: `deliveryId` (PK), `requestId`, `ngoId`, `volunteerId` (GSI), `items`, `dispatchTime`, `deliveryTime`, `status`, `confirmation`, `discrepancyNotes`
-8. **`AuditLogs`**: `eventId` (PK), `entityType`, `entityId` (GSI), `action`, `performedBy` *(staff Cognito sub or `ANONYMOUS_DONOR`)*, `timestamp`, `previousStatus`, `newStatus`, `details`
-9. **`Notifications`**: `notificationId` (PK), `recipientId` / `role` (GSI), `type`, `payload`, `read`, `createdAt`
-10. **`IdempotencyKeys`**: `idempotencyKey` (PK), `operation`, `statusCode`, `responseBody`, `ttl`
+- Pull the shared `main` branch into a feature branch. Work and test locally before raising a PR. Review role and object-level authorization, conditional writes, schema changes and idempotency before merging.
+- Use Node.js 24 and npm 11+. Run `npm ci`, `npm run typecheck:frontend`, `npm --workspace backend test`, `npm run verify:routes`, `npm run test:local` and `npm run build:frontend`.
+- For DynamoDB integration tests, run the local emulator and use `env DYNAMODB_ENDPOINT=http://127.0.0.1:8000 npm --workspace backend test`. The integration test creates unique localhost tables and cleans them up. Never point that test at AWS.
+- Every AWS deployer authenticates with their own authorized IAM/Identity Center profile. For console-login profiles, `aws login --profile daanloop-deploy --region ap-south-1` renews the session. Confirm `aws sts get-caller-identity` before applying changes.
+- Use the existing six stacks. Run `node infrastructure/staging.mjs status daanloop-deploy` before deployment. Preview infrastructure updates with `--plan`, then apply the relevant action. For a new DynamoDB table, run `database` before `backend`. For changes to Cognito or S3 CORS, run `auth` before the backend/frontend as required. Frontend-only changes use `publish`. Backend changes use `backend`. Verify with the `verify` action and check frontend JS/CSS assets.
+- Preserve the staging tables, photos, tracking secret, admin account and Amplify application. Use an archive rooted at `frontend/dist` content with normal forward-slash paths. Never publish a stale or wrongly packaged build. Keep the live application in sync with merged code and record the deployment job ID for each release.
+- The custom domain is a future change. After the owner supplies the purchased domain and DNS provider, configure Amplify and validate HTTPS. Update the configured API/S3 origins, Cognito callback/logout URLs and QR target origin, then republish and verify all login, donation and signup flows. The current origin is still the default Amplify address.
 
----
+## 9. Security, reliability and operational rules
 
-## 9. API Surface (`/v1`)
+- Never store or commit AWS passwords, root credentials, MFA codes, access keys, CLI caches, Cognito passwords, refresh tokens, donor tracking tokens, draft credentials or the tracking pepper.
+- Construct AWS policies from CDK, reuse deployment roles and scope runtime accesses through `infrastructure/permissions.ts`. The public registration handler has only DynamoDB `PutItem` for its dedicated table. Admin registration list/review handlers have their specific table/audit/directory permissions.
+- Validate Cognito role and ownership for every protected operation. Staff/NGO roles have no IAM access to `TrackingTokens` or the pepper. Anonymous and applicant routes use staging API throttling. WAF can be reviewed for future production abuse protection.
+- Photo upload URLs expire in five minutes. The submission handler validates bytes and sanitizes EXIF/GPS metadata. S3 blocks public access and enforces HTTPS. TTL expires abandoned drafts after two hours, and a one-day S3 lifecycle expires staging uploads. Tracking tokens are stored as keyed hashes, never plaintext.
+- Core stock mutations use transactions with nonnegative conditional checks. Retried submission, verification, NGO approval, delivery receipt and discrepancy must respect idempotency and state gates. Approval of registrations uses a conditional claim and recoverable final review transaction.
+- Do not destroy or replace a data stack during routine updates. Review CloudFormation replacement/removal previews. Monitor failures through CloudWatch, DLQ, CloudFormation events and CloudTrail management event history.
 
-### General
-- `GET /v1/health` — API health & version
+## 10. Remaining acceptance and future scope
 
-### Anonymous Donor (Public, Rate-Limited)
-- `GET /v1/locations` — Active drop locations
-- `GET /v1/locations/resolve/{qrReference}` — Resolve QR reference to locked location
-- `POST /v1/donations` — Create `DRAFT` donation
-- `POST /v1/donations/{id}/photo-upload` — Get restricted presigned S3 upload URL
-- `POST /v1/donations/{id}/submit` — Finalize submission (`Idempotency-Key`), returns `donationId` + one-time `trackingToken`
-- `POST /v1/donations/track` — Check status & sanitized summary using `{ donationId, trackingToken }` in request body (never in URL/query params)
+- [ ] Complete a real staging walkthrough with the initial admin, a temporary approved volunteer, a temporary approved NGO and a small anonymous donation. Test application approval/rejection and assigned-role isolation. Verify collection, inspection, inventory, NGO allocation, dispatch, receipt/discrepancy, notifications and donor tracking. Record results and handle test data deliberately.
+- [ ] Confirm the owner controls the desired domain and configure DNS, HTTPS, origins and QR targets. Verify the new domain end to end.
+- [ ] Establish a separately planned production environment and choose monitoring, alert destinations, retention, backups, least-privilege deployment access and WAF/cost settings before public rollout.
+- [ ] Integrate deployment automation when the team agrees on GitHub Actions, credentials and staging/production promotion.
+- [ ] Consider later improvements such as route optimization, duplicate photo detection, stock matching, reservation expiry, enhanced notifications and impact analytics.
 
-### Volunteer (`VOLUNTEER` or `ADMIN`)
-- `GET /v1/volunteer/me` — Profile
-- `GET /v1/volunteer/tasks` — Assigned collection & delivery tasks
-- `GET /v1/volunteer/donations/pending` — Pending queue (filterable by `locationId`, includes category aggregates)
-- `GET /v1/volunteer/donations/{id}` — Donation details + short-lived presigned photo view URL
-- `POST /v1/volunteer/batches` — Create collection batch
-- `PATCH /v1/volunteer/batches/{id}/assign` — Assign volunteer
-- `PATCH /v1/volunteer/batches/{id}/collect` — Confirm physical collection
-- `PATCH /v1/volunteer/batches/{id}/verify` — Submit verified & rejected quantities (`Idempotency-Key`)
-
-### Inventory (Authenticated Staff; Write Restricted to `ADMIN` / Verification Flow)
-- `GET /v1/inventory` — Live verified inventory
-- `GET /v1/inventory/summary` — Category-wise summary
-- `GET /v1/inventory/locations` — Location-wise breakdown
-- `PATCH /v1/inventory/{category}` — Audited admin adjustment
-
-### NGO (`NGO` or `ADMIN`)
-- `GET /v1/ngo/profile` — NGO profile
-- `GET /v1/ngo/inventory` — Available verified stock only
-- `POST /v1/ngo-requests` — Submit clothing request
-- `GET /v1/ngo-requests` / `GET /v1/ngo-requests/{id}` — List/detail own requests
-- `PATCH /v1/ngo-requests/{id}/cancel` — Cancel eligible request
-
-### Admin (`ADMIN`)
-- `GET /v1/admin/dashboard` — Operational overview metrics
-- `GET /v1/admin/donations` — All donations
-- `GET /v1/admin/volunteers` / `POST /v1/admin/volunteers` — Manage/invite volunteers
-- `GET /v1/admin/ngos` / `POST /v1/admin/ngos` — Manage/approve NGOs
-- `PATCH /v1/admin/ngo-requests/{id}/approve` — Approve or partially approve (`Idempotency-Key`)
-- `PATCH /v1/admin/ngo-requests/{id}/reject` — Reject request
-- `POST /v1/admin/deliveries` — Create & assign delivery task
-- `GET /v1/admin/audit` — Audit timeline
-- `GET /v1/admin/analytics` — Impact & efficiency analytics
-
-### Delivery (`VOLUNTEER`, `NGO`, `ADMIN` — scoped by role/assignment)
-- `GET /v1/deliveries` / `GET /v1/deliveries/{id}` — Authorized delivery records
-- `PATCH /v1/deliveries/{id}/dispatch` — Volunteer marks dispatched
-- `PATCH /v1/deliveries/{id}/confirm` — NGO confirms receipt (`Idempotency-Key`)
-- `PATCH /v1/deliveries/{id}/discrepancy` — NGO reports delivery discrepancy
-
-### Notifications (Authenticated)
-- `GET /v1/notifications` — List user/role notifications
-- `PATCH /v1/notifications/{id}/read` — Mark read
-
----
-
-## 10. Security & Privacy Controls
-
-1. **Tracking Tokens:** 256-bit CSPRNG token; stored only as HMAC-SHA256 hash; never logged, never placed in URLs, never exposed to volunteers/admins/NGOs.
-2. **Photo Privacy:** Private S3 bucket (Block Public Access enabled); presigned upload URLs restrict MIME type (`image/jpeg`, `image/png`, `image/webp`) and size (e.g., max 5 MB); strip EXIF/GPS metadata to prevent accidental donor deanonymization; presigned read URLs scoped strictly to authenticated staff.
-3. **Abuse Protection:** API Gateway throttling + WAF rules on anonymous endpoints (`POST /v1/donations*`, `POST /v1/donations/track`) without requiring donor PII.
-4. **Concurrency & Idempotency:** DynamoDB `TransactWriteItems` + optimistic locking (`version`) + `Idempotency-Key` header enforcement on submission, verification, approval/reservation, and delivery confirmation.
-5. **RBAC Enforcement:** Cognito JWT validation at API Gateway + handler-level role and ownership checks (e.g., an NGO can only view/cancel/confirm its own requests and deliveries).
-
----
-
-## 11. Scope & Phased Delivery
-
-### MVP (v1 — Must Ship First)
-- Three fixed QR-coded campus drop locations (`LOC-01`..`LOC-03`)
-- Anonymous donor submission with mandatory photo, Donation ID, and private tracking token
-- Volunteer login, pending queue with location filtering, photo review, grouped collection batches, and physical verification
-- Live verified inventory with atomic concurrency control
-- NGO login, available inventory view, request submission, and admin approval/partial approval
-- Delivery task assignment, dispatch, NGO receipt confirmation, and core audit logging
-
-### Phase 2+ (Post-MVP Enhancements)
-- Smart collection prioritization & volunteer route optimization
-- Automated duplicate photo detection
-- Smart NGO-to-inventory matching recommendations
-- Emergency request prioritization workflows & automated reservation expiry/reallocation
-- Push/email notification channels
-- Advanced impact & collection efficiency analytics dashboards
-
----
-
-## 12. Key Acceptance Criteria (Testing Checklist)
-
-- Scanning each location QR binds the exact location (`LOC-01`/`02`/`03`) and disallows manual override.
-- Donation submission fails without a verified S3 photo upload; succeeds with zero PII/registration.
-- Valid tracking token returns sanitized status; invalid token returns generic error without leaking existence.
-- Bulk verification commits only physically usable quantities to inventory; rejected items are excluded and audited.
-- Two concurrent NGO approvals exceeding available stock never over-reserve; one succeeds and the other fails cleanly.
-- Retrying submit, verify, approve, or delivery confirm with the same `Idempotency-Key` never duplicates inventory mutations.
-- Cancelled reservations return stock to `AVAILABLE`; delivery confirmation deducts `inTransitQuantity` exactly once.
-- Tracking tokens/hashes are unreachable by Volunteer, Admin, and NGO roles; unauthorized access to protected routes returns `401`/`403`.
+Staging infrastructure, registration submission, direct sign-in and the deployed assets have been verified. The complete production release has its own acceptance criteria.

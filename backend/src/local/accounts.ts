@@ -10,6 +10,7 @@ export interface Account {
   email: string;
   role: UserRole;
   active: boolean;
+  pendingApproval?: boolean;
   password?: { salt: string; digest: string };
 }
 interface Session {
@@ -37,7 +38,7 @@ export function createAccounts(database: LocalDatabase) {
 
   for (const [key, session] of sessions) if (session.expiresAt <= Date.now()) sessions.delete(key);
 
-  const publicAccount = ({ password: _password, ...account }: Account) => account;
+  const publicAccount = ({ password: _password, pendingApproval: _pending, ...account }: Account) => account;
   function getAccount(id: string) {
     return accounts.get(id) ?? fail(404, 'Account not found.');
   }
@@ -56,7 +57,10 @@ export function createAccounts(database: LocalDatabase) {
     const secret = account?.password;
     const actual = scryptSync(password, secret?.salt ?? 'invalid-account-salt', 32);
     const expected = secret ? Buffer.from(secret.digest, 'hex') : Buffer.alloc(32);
-    if (!timingSafeEqual(actual, expected) || !account?.active || !secret) return fail(401, 'Email or password is incorrect.');
+    const passwordMatches = Boolean(secret) && timingSafeEqual(actual, expected);
+    if (!passwordMatches || !account) return fail(401, 'Email or password is incorrect.');
+    if (account.pendingApproval) return fail(401, 'Your account request is still awaiting administrator approval.');
+    if (!account.active) return fail(401, 'Email or password is incorrect.');
     const accessToken = 'local-session-' + randomBytes(32).toString('base64url');
     sessions.set(tokenHash(accessToken), { accountId: account.id, expiresAt: Date.now() + 12 * 60 * 60 * 1000 });
     return { sub: account.id, email: account.email, role: account.role, accessToken, authMode: 'demo' };
@@ -71,12 +75,41 @@ export function createAccounts(database: LocalDatabase) {
     return publicAccount(account);
   }
 
+  function createPending(input: unknown) {
+    const { name, email, role, password } = createAccountSchema.parse(input);
+    if ([...accounts.values()].some((row) => row.email === email)) return null;
+    const salt = randomBytes(16).toString('hex');
+    const account: Account = {
+      id: randomUUID(),
+      name,
+      email,
+      role,
+      active: false,
+      pendingApproval: true,
+      password: { salt, digest: scryptSync(password, salt, 32).toString('hex') },
+    };
+    accounts.set(account.id, account);
+    return publicAccount(account);
+  }
+
+  function activatePending(id: string) {
+    const account = getAccount(id);
+    account.active = true;
+    account.pendingApproval = false;
+    return publicAccount(account);
+  }
+
+  function deletePending(id: string) {
+    const account = accounts.get(id);
+    if (account?.pendingApproval) accounts.delete(id);
+  }
+
   return {
-    authenticate, login, create, getAccount, publicAccount,
+    authenticate, login, create, createPending, activatePending, deletePending, getAccount, publicAccount,
     logout: (header: string | undefined) => {
       if (header?.startsWith('Bearer local-session-')) sessions.delete(tokenHash(header.slice(7)));
     },
-    list: (role: UserRole) => [...accounts.values()].filter((account) => account.role === role).map(publicAccount),
+    list: (role: UserRole) => [...accounts.values()].filter((account) => account.role === role && !account.pendingApproval).map(publicAccount),
     setActive: (id: string, active: boolean) => {
       const account = getAccount(id);
       account.active = active;

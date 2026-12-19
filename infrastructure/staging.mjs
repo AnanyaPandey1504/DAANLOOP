@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const region = 'ap-south-1';
 const [action, profile, ...options] = process.argv.slice(2);
-const validActions = ['status', 'hosting', 'auth', 'backend', 'publish', 'verify'];
+const validActions = ['status', 'database', 'hosting', 'auth', 'backend', 'publish', 'verify'];
 if (!validActions.includes(action) || !profile || profile.startsWith('-') || options.some(option => option !== '--waf' && option !== '--plan')) {
-  console.error('Usage: node infrastructure/staging.mjs <status|hosting|auth|backend|publish|verify> <aws-profile> [--plan] [--waf]');
+  console.error('Usage: node infrastructure/staging.mjs <status|database|hosting|auth|backend|publish|verify> <aws-profile> [--plan] [--waf]');
   process.exit(1);
 }
 const planOnly = options.includes('--plan');
@@ -87,6 +87,10 @@ async function main() {
     for (const item of result.StackSummaries.filter(item => item.StackName === 'CDKToolkit' || item.StackName.startsWith('DaanloopStaging'))) {
       if (item.StackStatus !== 'DELETE_COMPLETE') console.log(item.StackName, item.StackStatus);
     }
+    return;
+  }
+  if (action === 'database') {
+    deploy('database');
     return;
   }
   if (action === 'hosting') {

@@ -7,6 +7,8 @@ export interface AuthSession {
   accessToken: string;
   expiresAt?: number;
   authMode?: 'demo' | 'cognito';
+  cognitoFlow?: 'password' | 'hosted';
+  cognitoRefreshToken?: string;
 }
 
 const SESSION_KEY = 'blanket_run_session';

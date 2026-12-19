@@ -1,3 +1,4 @@
+import { approvalInput as registrationApprovalInput, newRegistration, publicRegistration, registrationAccountName, registrationInput, requestIdInput, type RegistrationRequest } from '../modules/registration/registration';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../shared/canonical-json';
@@ -37,6 +38,7 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
   const { locations } = donations;
   const accounts = createAccounts(database);
   const inventory = createInventory(database, locations.map((location) => location.locationId));
+  const registrations = database.table<RegistrationRequest>('RegistrationRequests');
   const requests = database.table<NgoRequestRecord>('NgoRequests');
   const batches = database.table<LocalBatch>('CollectionBatches');
   const deliveries = database.table<DeliveryRecord>('Deliveries');
@@ -107,6 +109,23 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
         return { signedOut: true };
       }
     }
+    if (area === 'registration-requests' && method === 'POST' && !resource) {
+      const parsed = registrationInput.parse(await ctx.json());
+      const request = newRegistration(parsed);
+      if (!registrations.has(request.requestId)) {
+        const pendingAccount = accounts.createPending({
+          name: registrationAccountName(request),
+          email: request.email,
+          role: request.role,
+          password: parsed.password,
+        });
+        if (pendingAccount) {
+          registrations.set(request.requestId, { ...request, accountId: pendingAccount.id, passwordConfigured: true });
+        }
+      }
+      res.statusCode = 202;
+      return { submitted: true };
+    }
     const account = accounts.authenticate(req.headers.authorization);
     const requireRole = (...allowed: UserRole[]) => {
       if (!account) return fail(401, 'Sign in to your staff account.');
@@ -137,6 +156,37 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
         return once(validate, run);
       }
       return run(validate(await ctx.json()));
+    }
+
+    if (area === 'admin' && resource === 'registration-requests') {
+      const actor = requireRole('ADMIN');
+      if (method === 'GET' && !entityId) {
+        return [...registrations.values()]
+          .filter((row) => row.status !== 'CREATING')
+          .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))
+          .map(publicRegistration);
+      }
+      if (method === 'POST' && entityId && (action === 'approve' || action === 'reject')) {
+        const request = registrations.get(requestIdInput.parse(entityId)) ?? fail(404, 'Registration request not found.');
+        if ((request.status === 'APPROVED' && action === 'approve') || (request.status === 'REJECTED' && action === 'reject')) return publicRegistration(request);
+        if (request.status !== 'PENDING') return fail(409, 'This registration has already been reviewed.');
+        let staff;
+        if (action === 'approve') {
+          const { password } = registrationApprovalInput.parse(await ctx.jsonOrEmpty({}));
+          if (request.passwordConfigured && request.accountId) {
+            staff = accounts.activatePending(request.accountId);
+          } else {
+            if (!password) return fail(400, 'Enter an initial password for this registration request.');
+            staff = accounts.create({ name: registrationAccountName(request), email: request.email, role: request.role, password });
+          }
+        } else if (request.passwordConfigured && request.accountId) {
+          accounts.deletePending(request.accountId);
+        }
+        const reviewed: RegistrationRequest = { ...request, status: staff ? 'APPROVED' : 'REJECTED', reviewedAt: new Date().toISOString(), reviewedBy: actor.id, ...(staff ? { accountId: staff.id } : {}) };
+        registrations.set(request.requestId, reviewed);
+        await audit('REGISTRATION_REQUEST', request.requestId, staff ? 'REGISTRATION_APPROVED' : 'REGISTRATION_REJECTED');
+        return publicRegistration(reviewed);
+      }
     }
 
     if (area === 'notifications') {
@@ -313,6 +363,7 @@ export function createOperations(database: LocalDatabase, donations: ReturnType<
         inventory: inventory.rows(), inventoryByLocation: inventory.byLocation(), locations, deliveries: [...deliveries.values()].map(deliveryView),
         audits: [...audits.values()].reverse().map((entry) => ({ ...entry, subject: entry.entityId, role: entry.actorRole, at: entry.timestamp })),
         volunteers: accounts.list('VOLUNTEER'), ngos: accounts.list('NGO'),
+        registrations: [...registrations.values()].filter((row) => row.status !== 'CREATING').sort((a, b) => b.requestedAt.localeCompare(a.requestedAt)).map(publicRegistration),
       };
       if (method === 'GET' && resource === 'donations') return entityId ? activeDonations().find((row) => row.donationId === entityId) ?? fail(404, 'Donation not found.') : activeDonations();
       if (method === 'GET' && resource === 'requests') return entityId ? getRequest(entityId) : [...requests.values()];

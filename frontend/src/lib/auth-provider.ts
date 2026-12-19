@@ -46,8 +46,9 @@ export class CognitoAuthProvider implements AuthProvider {
   }
 
   logout(): void {
+    const session = getStoredSession();
     clearSession();
-    void signOutCognito().catch(() => {});
+    void signOutCognito(session).catch(() => {});
   }
 
   getAccessToken(): string | undefined {

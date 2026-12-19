@@ -9,6 +9,7 @@
     {"name":"NgoRequests","environment":"NGO_REQUESTS_TABLE","partitionKey":"requestId","indexes":[{"name":"NgoIndex","partitionKey":"ngoId","sortKey":"requestedAt"},{"name":"StatusIndex","partitionKey":"status","sortKey":"requestedAt"}]},
     {"name":"Deliveries","environment":"DELIVERIES_TABLE","partitionKey":"deliveryId","indexes":[{"name":"VolunteerDeliveryIndex","partitionKey":"assignedVolunteerId","sortKey":"createdAt"},{"name":"NgoDeliveryIndex","partitionKey":"ngoId","sortKey":"createdAt"}]},
     {"name":"Notifications","environment":"NOTIFICATIONS_TABLE","partitionKey":"recipientUserId","sortKey":"sk","ttl":"ttl","indexes":[]},
+    {"name":"RegistrationRequests","environment":"REGISTRATION_REQUESTS_TABLE","partitionKey":"requestId","indexes":[]},
     {"name":"AuditLogs","environment":"AUDIT_LOGS_TABLE","partitionKey":"entityKey","sortKey":"timestampEventId","indexes":[{"name":"ActorIndex","partitionKey":"performedBy","sortKey":"timestampEventId"}]}
   ]
 }

@@ -1,5 +1,9 @@
 {
   "routes": [
+    {"method": "POST", "path": "/v1/registration-requests", "handler": "handlers/registration/index.submit", "roles": []},
+    {"method": "GET", "path": "/v1/admin/registration-requests", "handler": "handlers/registration/index.list", "roles": ["ADMIN"]},
+    {"method": "POST", "path": "/v1/admin/registration-requests/{id}/approve", "handler": "handlers/registration/index.approve", "roles": ["ADMIN"]},
+    {"method": "POST", "path": "/v1/admin/registration-requests/{id}/reject", "handler": "handlers/registration/index.reject", "roles": ["ADMIN"]},
     {
       "method": "GET",
       "path": "/v1/health",

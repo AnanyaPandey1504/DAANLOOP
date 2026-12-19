@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PlusCircle } from 'lucide-react';
+import { ArrowRight, ClipboardList, PlusCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
+import { EmptyState, PortalHero } from '@/features/operations/OperationsParts';
+import { label } from '@/features/operations/operations-api';
 import { NgoRequestStatusBadge } from '../components/NgoRequestStatusBadge';
 import { useNgoRequestsList } from '../hooks/useNgoRequests';
 
@@ -27,86 +30,83 @@ export function NgoRequestsListPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="portal-title">My Stock Requests</h1>
-          <p className="mt-1 text-sm text-pine-body">
-            View all clothing stock requests submitted by your NGO.
-          </p>
-        </div>
-        <Link to="/ngo/requests/new">
-          <Button variant="primary">
-            <PlusCircle className="mr-2 h-4 w-4" />
-            New Request
-          </Button>
-        </Link>
-      </div>
+      <PortalHero
+        eyebrow="STOCK REQUEST HISTORY"
+        title="My stock"
+        accent="requests."
+        description="Track approval status, approved allocations, and linked delivery handovers for every request submitted by your organisation."
+        actions={
+          <Link to="/ngo/requests/new">
+            <Button variant="pine">
+              <PlusCircle size={16} aria-hidden="true" /> New stock request
+            </Button>
+          </Link>
+        }
+      />
 
       {isError && (
-        <div className="rounded-xl border border-berry/20 bg-berry-soft p-4 text-sm text-berry">
+        <div className="rounded-2xl border border-[#e5c2c3] bg-[#fceeee] px-5 py-4 text-sm text-[#8d2327]">
           Failed to load requests: {error instanceof Error ? error.message : 'Unknown error'}
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-frost bg-surface shadow-frost">
+      <div className="portal-card overflow-hidden p-0">
         {isLoading ? (
-          <div className="p-8 text-center text-sm text-frost-muted">
-            Loading your stock requests...
+          <div className="space-y-3 p-6">
+            <div className="portal-skeleton h-12" />
+            <div className="portal-skeleton h-12" />
+            <div className="portal-skeleton h-12" />
           </div>
         ) : requests.length === 0 ? (
-          <div className="p-10 text-center">
-            <p className="text-sm text-pine-body">No stock requests found.</p>
-            <Link to="/ngo/requests/new" className="mt-4 inline-block">
-              <Button variant="primary" size="sm">
-                Create Stock Request
-              </Button>
-            </Link>
+          <div className="p-6">
+            <EmptyState
+              icon={<ClipboardList size={22} />}
+              title="No stock requests yet"
+              description="Submit a stock request for blankets, sweaters, jackets, or other verified winter garments."
+              action={
+                <Link to="/ngo/requests/new">
+                  <Button variant="pine" size="sm">Create stock request</Button>
+                </Link>
+              }
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-              <thead className="bg-snow text-xs font-semibold uppercase tracking-wider text-frost-muted">
+            <table className="min-w-full divide-y divide-[#e3eeef] text-left text-sm">
+              <thead className="bg-[#f5f9fa] text-xs font-semibold text-[#5d7670]">
                 <tr>
-                  <th className="px-5 py-3">Request ID</th>
-                  <th className="px-5 py-3">Items</th>
-                  <th className="px-5 py-3">Priority</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3">Requested At</th>
-                  <th className="px-5 py-3 text-right">Action</th>
+                  <th className="px-5 py-3.5">Request ID</th>
+                  <th className="px-5 py-3.5">Requested items</th>
+                  <th className="px-5 py-3.5">Priority</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5">Requested at</th>
+                  <th className="px-5 py-3.5 text-right">Details</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-frost">
+              <tbody className="divide-y divide-[#e6f0f0]">
                 {requests.map((req) => (
-                  <tr key={req.requestId} className="hover:bg-snow">
-                    <td className="whitespace-nowrap px-5 py-4 font-mono font-medium text-pine">
+                  <tr key={req.requestId} className="transition-colors hover:bg-[#f6fafa]">
+                    <td className="whitespace-nowrap px-5 py-4 font-mono font-medium text-[#1b423a]">
                       {req.requestId}
                     </td>
-                    <td className="px-5 py-4 text-pine-body">
-                      {req.requestedItems
-                        .map((i) => `${i.category.replace(/_/g, ' ')} (${i.quantity})`)
-                        .join(', ')}
+                    <td className="px-5 py-4 capitalize text-[#3d5a53]">
+                      {req.requestedItems.map((i) => `${i.quantity} ${label(i.category)}`).join(', ')}
                     </td>
                     <td className="whitespace-nowrap px-5 py-4">
-                      {req.urgent ? (
-                        <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-berry">
-                          Urgent
-                        </span>
-                      ) : (
-                        <span className="text-xs text-frost-muted">Standard</span>
-                      )}
+                      {req.urgent ? <Badge tone="red">Urgent</Badge> : <span className="text-xs text-[#5d7670]">Standard</span>}
                     </td>
                     <td className="whitespace-nowrap px-5 py-4">
                       <NgoRequestStatusBadge status={req.status} />
                     </td>
-                    <td className="whitespace-nowrap px-5 py-4 text-frost-muted">
+                    <td className="whitespace-nowrap px-5 py-4 font-mono text-xs text-[#5d7670]">
                       {new Date(req.requestedAt).toLocaleString()}
                     </td>
                     <td className="whitespace-nowrap px-5 py-4 text-right">
                       <Link
                         to={`/ngo/requests/${req.requestId}`}
-                        className="font-medium text-verified hover:text-pine"
+                        className="inline-flex items-center gap-1 font-semibold text-[#0f6b5d] hover:text-[#1b423a]"
                       >
-                        View
+                        Open <ArrowRight size={14} />
                       </Link>
                     </td>
                   </tr>
@@ -127,7 +127,7 @@ export function NgoRequestsListPage() {
           >
             Previous
           </Button>
-          <span className="text-xs text-frost-muted">Page {cursorHistory.length}</span>
+          <span className="font-mono text-xs text-[#5d7670]">Page {cursorHistory.length}</span>
           <Button
             variant="secondary"
             size="sm"

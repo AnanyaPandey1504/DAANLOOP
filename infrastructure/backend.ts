@@ -68,7 +68,9 @@ function roleFor(access: HandlerAccess): iam.Role {
   });
   for (const name of new Set([...(access.read ?? []), ...(access.write ?? [])])) {
     const { table } = tableMap.get(name)!;
-    if (name === 'TrackingTokens') {
+    if (name === 'RegistrationRequests' && access.registrationSubmit) {
+      role.addToPolicy(new iam.PolicyStatement({ actions: ['dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem'], resources: [table.tableArn] }));
+    } else if (name === 'TrackingTokens') {
       // Only submit and tracking functions receive these individual token-table actions.
       role.addToPolicy(new iam.PolicyStatement({
         actions: access.write?.includes(name) ? ['dynamodb:PutItem'] : ['dynamodb:GetItem'],
@@ -87,11 +89,19 @@ function roleFor(access: HandlerAccess): iam.Role {
     photos.grantDelete(role, 'donations/*');
   }
   if (access.photos === 'read') photos.grantRead(role, 'donations/*');
+  if (access.registrationSubmit) {
+    // Public registration can only stage a disabled, ungrouped user in Cognito (never enable or assign role groups).
+    role.addToPolicy(new iam.PolicyStatement({
+      actions: ['cognito-idp:AdminCreateUser', 'cognito-idp:AdminDisableUser', 'cognito-idp:AdminSetUserPassword', 'cognito-idp:AdminDeleteUser'],
+      resources: [pool.userPoolArn],
+    }));
+  }
   if (access.directory) {
     const actions = ['cognito-idp:ListUsersInGroup'];
     if (access.directory === 'write') actions.push(
       'cognito-idp:AdminCreateUser', 'cognito-idp:AdminSetUserPassword', 'cognito-idp:AdminAddUserToGroup',
-      'cognito-idp:AdminDeleteUser', 'cognito-idp:AdminDisableUser', 'cognito-idp:AdminEnableUser', 'cognito-idp:AdminUserGlobalSignOut',
+      'cognito-idp:AdminDeleteUser', 'cognito-idp:AdminDisableUser', 'cognito-idp:AdminEnableUser',
+      'cognito-idp:AdminUserGlobalSignOut', 'cognito-idp:AdminListGroupsForUser',
     );
     role.addToPolicy(new iam.PolicyStatement({ actions, resources: [pool.userPoolArn] }));
   }
@@ -113,7 +123,7 @@ function functionFor(handler: string): lambda.Function {
   if (access.events) environment.EVENT_BUS_NAME = bus.eventBusName;
   if (access.photos) environment.S3_PHOTOS_BUCKET = photos.bucketName;
   if (access.pepper) environment.TOKEN_PEPPER_SECRET_ARN = pepper.secretArn;
-  if (access.directory) environment.COGNITO_USER_POOL_ID = pool.userPoolId;
+  if (access.directory || access.registrationSubmit) environment.COGNITO_USER_POOL_ID = pool.userPoolId;
   const fn = new lambda.Function(stack, `Fn-${id}`, {
     runtime: lambda.Runtime.NODEJS_24_X,
     architecture: lambda.Architecture.X86_64,

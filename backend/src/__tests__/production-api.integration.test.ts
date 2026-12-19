@@ -33,6 +33,11 @@ vi.mock('../modules/donations/donation-storage', async () => {
 vi.mock('../modules/admin/directory/cognito-directory', () => ({
   CognitoDirectory: class {
     async find(_role: string, userId: string) { return { userId, active: true }; }
+    async create(role: string, input: { email: string; name: string }) { return { id: randomUUID(), role, email: input.email, name: input.name, active: true }; }
+    async createPending(input: { email: string; name: string }) { return { id: randomUUID(), username: input.email }; }
+    async activatePending(role: string, username: string, expectedSub?: string) { return { id: expectedSub ?? randomUUID(), username, role, active: true }; }
+    async deletePending() { return; }
+    async all() { return []; }
   },
 }));
 
@@ -59,6 +64,7 @@ import { handler as createDelivery } from '../handlers/deliveries/create-deliver
 import { handler as assignDelivery } from '../handlers/deliveries/assign-delivery';
 import { handler as pickupDelivery } from '../handlers/deliveries/pickup-delivery';
 import { handler as dispatchDelivery } from '../handlers/deliveries/dispatch-delivery';
+import { submit as submitRegistration, list as listRegistrations, approve as approveRegistration, reject as rejectRegistration } from '../handlers/registration';
 import { handler as confirmDelivery } from '../handlers/deliveries/confirm-delivery';
 
 const endpoint = process.env.DYNAMODB_ENDPOINT;
@@ -177,6 +183,49 @@ describe.skipIf(!enabled)('Production API handlers → DynamoDB Local', () => {
     }
     client?.destroy();
   }, 60_000);
+
+  it('accepts applications with applicant passwords and restricts account activation to an admin review', async () => {
+    const body = {
+      role: 'VOLUNTEER',
+      name: 'Registration Test',
+      email: 'apply@example.test',
+      phone: '+91 98765 43210',
+      affiliation: 'Campus CSE',
+      campusId: '2428CSE1292',
+      preferredLocation: 'LOC-01',
+      availability: 'Evenings',
+      password: 'RegistrationTest#123',
+    };
+    const application = { method: 'POST', path: '/v1/registration-requests', body };
+    await call(submitRegistration, application, 202);
+    await call(submitRegistration, { ...application, body: { ...body, email: body.email.toUpperCase() } }, 202);
+    await call(submitRegistration, { ...application, body: { ...body, role: 'ADMIN' } }, 400);
+    await call(submitRegistration, { ...application, body: { ...body, password: 'weak' } }, 400);
+    await call(submitRegistration, {
+      ...application,
+      body: { ...body, email: 'ngo@example.test', role: 'NGO', affiliation: 'Warmth NGO', registrationNumber: 'NGO-80G-99', address: 'Ghaziabad' },
+    }, 202);
+    const listing = { method: 'GET', path: '/v1/admin/registration-requests' };
+    await call(listRegistrations, listing, 401);
+    await call(listRegistrations, { ...listing, userId: 'volunteer', roles: ['VOLUNTEER'] }, 403);
+    const admin = { userId: 'admin-registration', roles: ['ADMIN'] };
+    const requests = await call<{ requestId: string; role: string; status: string; passwordConfigured?: boolean; phone: string }[]>(listRegistrations, { ...listing, ...admin });
+    expect(requests).toHaveLength(2);
+    const volunteer = requests.find((row) => row.role === 'VOLUNTEER')!;
+    const ngo = requests.find((row) => row.role === 'NGO')!;
+    expect(volunteer.passwordConfigured).toBe(true);
+    expect(volunteer.phone).toBe('+91 98765 43210');
+    const approval = { method: 'POST', path: `/v1/admin/registration-requests/${volunteer.requestId}/approve`, pathParameters: { id: volunteer.requestId } };
+    await call(approveRegistration, { ...approval, userId: 'ngo', roles: ['NGO'] }, 403);
+    const approved = await call<{ status: string; accountId: string }>(approveRegistration, { ...approval, ...admin });
+    expect(approved.status).toBe('APPROVED');
+    expect((await call<{ accountId: string }>(approveRegistration, { ...approval, ...admin })).accountId).toBe(approved.accountId);
+    const rejected = await call<{ status: string }>(rejectRegistration, { method: 'POST', path: `/v1/admin/registration-requests/${ngo.requestId}/reject`, pathParameters: { id: ngo.requestId }, ...admin });
+    expect(rejected.status).toBe('REJECTED');
+    const record = await document.send(new GetCommand({ TableName: process.env.REGISTRATION_REQUESTS_TABLE!, Key: { requestId: volunteer.requestId }, ConsistentRead: true }));
+    expect(record.Item?.accountId).toBe(approved.accountId);
+    expect(record.Item).not.toHaveProperty('password');
+  });
 
   it('executes donor → volunteer → inventory → NGO → admin → delivery → receipt through production handlers', async () => {
     const location = {

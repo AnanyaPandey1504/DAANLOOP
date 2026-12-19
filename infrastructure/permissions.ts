@@ -1,6 +1,6 @@
 // Each deployed handler receives only the domain tables and service actions it uses.
 // In particular, no staff or NGO handler receives TrackingTokens or the pepper secret.
-export type TableName = 'Locations' | 'Donations' | 'TrackingTokens' | 'IdempotencyKeys' | 'CollectionBatches' | 'Inventory' | 'NgoRequests' | 'Deliveries' | 'Notifications' | 'AuditLogs';
+export type TableName = 'Locations' | 'Donations' | 'TrackingTokens' | 'IdempotencyKeys' | 'CollectionBatches' | 'Inventory' | 'NgoRequests' | 'Deliveries' | 'Notifications' | 'AuditLogs' | 'RegistrationRequests';
 export interface HandlerAccess {
   read?: TableName[];
   write?: TableName[];
@@ -8,6 +8,7 @@ export interface HandlerAccess {
   directory?: 'read' | 'write';
   photos?: 'upload' | 'submit' | 'read';
   pepper?: boolean;
+  registrationSubmit?: boolean;
 }
 
 const permissions = new Map<string, HandlerAccess>();
@@ -21,6 +22,9 @@ function grant(handlers: string[], access: HandlerAccess) {
 const mutation = (write: TableName[], read: TableName[] = [], extra: HandlerAccess = {}): HandlerAccess => ({
   write: [...new Set<TableName>([...write, 'AuditLogs'])], read, events: true, ...extra,
 });
+grant(['registration/index.submit'], { write: ['RegistrationRequests'], registrationSubmit: true });
+grant(['registration/index.list'], { read: ['RegistrationRequests'] });
+grant(['registration/index.approve', 'registration/index.reject'], { write: ['RegistrationRequests', 'AuditLogs'], directory: 'write' });
 grant(['health.handler', 'volunteers/index.profile'], {});
 grant(['donations/index.listLocations', 'donations/index.resolveLocation'], { read: ['Locations'] });
 grant(['donations/index.createDonation'], { read: ['Locations'], write: ['Donations', 'AuditLogs'] });
@@ -39,7 +43,7 @@ grant(['ngos/index.inventory'], { read: ['Inventory'] });
 grant(['ngo-requests/create-ngo-request.handler'], mutation(['NgoRequests', 'IdempotencyKeys'], ['Inventory']));
 grant(['ngo-requests/list-ngo-requests.handler', 'ngo-requests/get-ngo-request.handler', 'admin/operations.requests'], { read: ['NgoRequests'] });
 grant(['ngo-requests/cancel-ngo-request.handler', 'admin-requests/reject-ngo-request.handler'], mutation(['NgoRequests']));
-grant(['admin/dashboard/get-admin-dashboard.handler'], { read: ['Donations', 'CollectionBatches', 'NgoRequests', 'Deliveries', 'Inventory', 'Locations', 'AuditLogs'], directory: 'read' });
+grant(['admin/dashboard/get-admin-dashboard.handler'], { read: ['Donations', 'CollectionBatches', 'NgoRequests', 'Deliveries', 'Inventory', 'Locations', 'AuditLogs', 'RegistrationRequests'], directory: 'read' });
 grant(['admin/operations.audits'], { read: ['AuditLogs'] });
 grant(['admin/operations.analytics'], { read: ['Donations', 'Deliveries', 'Inventory', 'Locations'] });
 grant(['admin/operations.adjustInventory'], mutation(['Inventory', 'IdempotencyKeys'], ['Locations']));

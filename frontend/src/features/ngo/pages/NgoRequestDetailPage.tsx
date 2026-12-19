@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, Truck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
+import { label } from '@/features/operations/operations-api';
 import { NgoRequestStatusBadge } from '../components/NgoRequestStatusBadge';
 import { useCancelNgoRequest, useNgoRequestDetail } from '../hooks/useNgoRequests';
 
@@ -21,84 +24,78 @@ export function NgoRequestDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="rounded-xl border border-frost bg-surface p-8 text-center text-sm text-frost-muted">
-        Loading request details...
+      <div className="mx-auto max-w-3xl space-y-3">
+        <div className="portal-skeleton h-20" />
+        <div className="portal-skeleton h-64" />
       </div>
     );
   }
 
   if (isError || !request) {
     return (
-      <div className="space-y-4 rounded-xl border border-berry/20 bg-berry-soft p-6 text-sm text-berry">
-        <p>
-          {error instanceof Error
-            ? error.message
-            : 'Unable to load this NGO stock request.'}
-        </p>
+      <div className="mx-auto max-w-3xl space-y-4 rounded-2xl border border-[#e5c2c3] bg-[#fceeee] p-6 text-sm text-[#8d2327]">
+        <p>{error instanceof Error ? error.message : 'Unable to load this NGO stock request.'}</p>
         <Link to="/ngo/requests" className="inline-block">
           <Button variant="secondary" size="sm">
-            Back to My Requests
+            <ArrowLeft size={14} /> Back to my requests
           </Button>
         </Link>
       </div>
     );
   }
 
-  const canCancel = request.status === 'PENDING' || (['APPROVED', 'PARTIALLY_APPROVED'].includes(request.status) && !request.deliveryId);
+  const canCancel =
+    request.status === 'PENDING' ||
+    (['APPROVED', 'PARTIALLY_APPROVED'].includes(request.status) && !request.deliveryId);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-frost-muted">
-            Stock Request
-          </p>
-          <h1 className="mt-1 font-mono text-xl font-bold text-pine">
-            {request.requestId}
-          </h1>
+          <p className="font-mono text-xs font-medium tracking-wider text-[#5d7670]">STOCK REQUEST</p>
+          <h1 className="mt-1 font-mono text-xl font-bold text-[#1b423a]">{request.requestId}</h1>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {request.urgent && <Badge tone="red">Urgent</Badge>}
           <NgoRequestStatusBadge status={request.status} />
           <Link to="/ngo/requests">
             <Button variant="secondary" size="sm">
-              Back to List
+              <ArrowLeft size={14} /> Back to list
             </Button>
           </Link>
         </div>
       </div>
 
       {cancelMutation.isSuccess && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
-          Request cancelled successfully.
+        <div className="rounded-xl border border-[#b4ddd1] bg-[#e3f4f0] p-4 text-sm font-medium text-[#0f6b5d]">
+          Request cancelled and any reserved stock released.
         </div>
       )}
 
       {cancelMutation.isError && (
-        <div className="rounded-xl border border-berry/20 bg-berry-soft p-4 text-sm text-berry">
-          {cancelMutation.error instanceof Error
-            ? cancelMutation.error.message
-            : 'Failed to cancel request.'}
+        <div className="rounded-xl border border-[#e5c2c3] bg-[#fceeee] p-4 text-sm text-[#8d2327]">
+          {cancelMutation.error instanceof Error ? cancelMutation.error.message : 'Failed to cancel request.'}
         </div>
       )}
 
-      <div className="space-y-6 rounded-xl border border-frost bg-surface p-6 shadow-frost">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <div className="portal-card space-y-6">
+        <div className="grid gap-4 rounded-xl border border-[#e3eeef] bg-[#f8fbfb] p-4 sm:grid-cols-2">
           <div>
-            <p className="text-xs font-medium text-frost-muted">Requested At</p>
-            <p className="mt-1 text-sm font-medium text-pine">
+            <p className="text-xs font-medium text-[#5d7670]">Requested at</p>
+            <p className="mt-1 font-mono text-sm font-medium text-[#1b423a]">
               {new Date(request.requestedAt).toLocaleString()}
             </p>
           </div>
           <div>
-            <p className="text-xs font-medium text-frost-muted">Priority</p>
-            <p className="mt-1 text-sm font-medium text-pine">
-              {request.urgent ? 'Urgent' : 'Standard'}
+            <p className="text-xs font-medium text-[#5d7670]">Priority</p>
+            <p className="mt-1 text-sm font-semibold text-[#1b423a]">
+              {request.urgent ? 'Urgent distribution' : 'Standard'}
             </p>
           </div>
           {request.cancelledAt && (
             <div>
-              <p className="text-xs font-medium text-frost-muted">Cancelled At</p>
-              <p className="mt-1 text-sm font-medium text-pine">
+              <p className="text-xs font-medium text-[#5d7670]">Cancelled at</p>
+              <p className="mt-1 font-mono text-sm font-medium text-[#1b423a]">
                 {new Date(request.cancelledAt).toLocaleString()}
               </p>
             </div>
@@ -106,52 +103,62 @@ export function NgoRequestDetailPage() {
         </div>
 
         <div>
-          <h2 className="text-sm font-semibold text-pine">Requested Items</h2>
-          <ul className="mt-2 divide-y divide-frost rounded-lg border border-frost">
+          <h2 className="font-display text-lg font-medium text-[#1b423a]">Requested items</h2>
+          <ul className="mt-2 divide-y divide-[#e6f0f0] rounded-xl border border-[#dce8e9]">
             {request.requestedItems.map((item) => (
-              <li
-                key={item.category}
-                className="flex items-center justify-between px-4 py-3 text-sm"
-              >
-                <span className="font-medium text-pine">
-                  {item.category.replace(/_/g, ' ')}
-                </span>
-                <span className="font-semibold text-pine">{item.quantity}</span>
+              <li key={item.category} className="flex items-center justify-between px-4 py-3 text-sm">
+                <span className="font-medium capitalize text-[#1b423a]">{label(item.category)}</span>
+                <span className="font-mono font-semibold tabular-nums text-[#1b423a]">{item.quantity}</span>
               </li>
             ))}
           </ul>
         </div>
 
-        {request.approvedItems && <div>
-          <h2 className="text-sm font-semibold text-pine">Approved items</h2>
-          <ul className="mt-2 divide-y divide-frost rounded-lg border border-frost">{request.approvedItems.map((item) =>
-            <li key={item.category} className="flex justify-between px-4 py-3 text-sm"><span>{item.category.replaceAll('_', ' ')}</span><strong>{item.quantity}</strong></li>)}</ul>
-        </div>}
-        {request.rejectionReason && <p className="portal-error">Rejection reason: {request.rejectionReason}</p>}
-        {request.deliveryId && <Link className="inline-block font-semibold text-verified underline" to="/ngo/deliveries">View delivery</Link>}
+        {request.approvedItems && (
+          <div>
+            <h2 className="font-display text-lg font-medium text-[#1b423a]">Approved allocation</h2>
+            <ul className="mt-2 divide-y divide-[#d4eae2] rounded-xl border border-[#b4ddd1] bg-[#f3fbf8]">
+              {request.approvedItems.map((item) => (
+                <li key={item.category} className="flex justify-between px-4 py-3 text-sm">
+                  <span className="font-medium capitalize text-[#1b423a]">{label(item.category)}</span>
+                  <strong className="font-mono tabular-nums text-[#0f6b5d]">{item.quantity}</strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {request.rejectionReason && (
+          <p className="rounded-xl border border-[#e5c2c3] bg-[#fceeee] px-4 py-3 text-sm text-[#8d2327]">
+            Rejection reason: {request.rejectionReason}
+          </p>
+        )}
+
+        {request.deliveryId && (
+          <Link to="/ngo/deliveries" className="inline-block">
+            <Button variant="pine" size="sm">
+              <Truck size={15} aria-hidden="true" /> Track & confirm delivery
+            </Button>
+          </Link>
+        )}
+
         {request.notes && (
           <div>
-            <h2 className="text-sm font-semibold text-pine">Notes</h2>
-            <p className="mt-1 rounded-lg bg-snow p-3 text-sm text-pine-body">
-              {request.notes}
-            </p>
+            <h2 className="text-sm font-semibold text-[#1b423a]">Distribution notes</h2>
+            <p className="mt-1.5 rounded-xl bg-[#f5f9fa] p-3.5 text-sm text-[#3d5a53]">{request.notes}</p>
           </div>
         )}
 
         {canCancel && (
-          <div className="border-t border-frost pt-4">
+          <div className="border-t border-[#e3eeef] pt-4">
             {!confirmingCancel ? (
-              <Button
-                variant="secondary"
-                onClick={() => setConfirmingCancel(true)}
-                className="border-berry/20 text-berry hover:bg-berry-soft"
-              >
-                Cancel Request
+              <Button variant="secondary" onClick={() => setConfirmingCancel(true)}>
+                Cancel request
               </Button>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-berry/20 bg-berry-soft p-4">
-                <p className="text-sm font-medium text-rose-900">
-                  Cancel this request? Any reserved stock will become available again.
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e5c2c3] bg-[#fceeee] p-4">
+                <p className="text-sm font-medium text-[#8d2327]">
+                  Cancel this request? Any reserved stock will return to available campus inventory.
                 </p>
                 <div className="flex gap-2">
                   <Button
@@ -160,16 +167,15 @@ export function NgoRequestDetailPage() {
                     onClick={() => setConfirmingCancel(false)}
                     disabled={cancelMutation.isPending}
                   >
-                    Keep Request
+                    Keep request
                   </Button>
                   <Button
-                    variant="primary"
+                    variant="danger"
                     size="sm"
                     onClick={handleConfirmCancel}
                     disabled={cancelMutation.isPending}
-                    className="bg-rose-600 hover:bg-rose-700"
                   >
-                    {cancelMutation.isPending ? 'Cancelling...' : 'Confirm Cancel'}
+                    {cancelMutation.isPending ? 'Cancelling…' : 'Confirm cancel'}
                   </Button>
                 </div>
               </div>

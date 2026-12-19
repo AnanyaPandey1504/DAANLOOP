@@ -5,6 +5,7 @@ import { PortalShell } from '@/components/shared/PortalShell';
 import { ScanPage } from '@/features/donor/ScanPage';
 import { DonatePage } from '@/features/donor/DonatePage';
 import { AuthCallbackPage } from '@/features/auth/AuthCallbackPage';
+import { SignupPage } from '@/features/auth/SignupPage';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { NgoLayout } from '@/features/ngo/components/NgoLayout';
 import { CreateNgoRequestPage } from '@/features/ngo/pages/CreateNgoRequestPage';
@@ -23,12 +24,13 @@ export const router = createBrowserRouter([
   { path: '/donate/:qrReference', element: <DonatePage /> },
   { path: '/track', element: <PortalShell section="Tracking"><div className="mx-auto max-w-4xl"><QuickTrackCard standalone /></div></PortalShell> },
   { path: '/login', element: <LoginPage /> },
+  { path: '/signup', element: <SignupPage /> },
   { path: '/auth/callback', element: <AuthCallbackPage /> },
   {
     path: '/unauthorized',
     element: <PortalShell section="Access"><div className="portal-panel mx-auto max-w-xl space-y-3"><h1 className="portal-title">Access restricted</h1><p>Your current role can’t open this portal.</p><Link className="font-semibold text-verified underline" to="/login">Choose a different sign-in</Link></div></PortalShell>,
   },
-  { path: '/volunteer/notifications', element: <RoleGuard allowed={['VOLUNTEER', 'ADMIN']}><PortalShell section="Volunteer portal" signedIn nav={[{ to: '/volunteer', label: 'Collection desk' }]}><NotificationsPage /></PortalShell></RoleGuard> },
+  { path: '/volunteer/notifications', element: <RoleGuard allowed={['VOLUNTEER', 'ADMIN']}><PortalShell section="Volunteer portal" signedIn nav={[{ to: '/volunteer', label: 'Collection desk' }, { to: '/volunteer/notifications', label: 'Notifications', isNotifications: true }]}><NotificationsPage /></PortalShell></RoleGuard> },
   { path: '/volunteer', element: <RoleGuard allowed={['VOLUNTEER', 'ADMIN']}><VolunteerPage /></RoleGuard> },
   {
     path: '/ngo',
@@ -43,7 +45,7 @@ export const router = createBrowserRouter([
       { path: 'notifications', element: <NotificationsPage /> },
     ],
   },
-  { path: '/admin/notifications', element: <RoleGuard allowed={['ADMIN']}><PortalShell section="Admin portal" signedIn nav={[{ to: '/admin', label: 'Dashboard' }]}><NotificationsPage /></PortalShell></RoleGuard> },
+  { path: '/admin/notifications', element: <RoleGuard allowed={['ADMIN']}><PortalShell section="Admin portal" signedIn nav={[{ to: '/admin', label: 'Command desk' }, { to: '/volunteer', label: 'Volunteer view' }, { to: '/admin/notifications', label: 'Notifications', isNotifications: true }]}><NotificationsPage /></PortalShell></RoleGuard> },
   { path: '/admin', element: <RoleGuard allowed={['ADMIN']}><AdminPage /></RoleGuard> },
   {
     path: '*',

@@ -1,181 +1,156 @@
-# Database Design — Blanket Run (Amazon DynamoDB)
+# Database schema — Blanket Run (Amazon DynamoDB)
 
-> Reference context: [context.md](context.md) | [architecture.md](architecture.md)
+Reference [context](context.md), [architecture](architecture.md) and [API contract](api.md). The key, index and TTL definitions below match [table-schemas.json](../infrastructure/table-schemas.json), which is used by CDK and the DynamoDB Local tests.
 
----
+## 1. Deployment and design
 
-The authoritative key and index definitions for the implementation are in [table-schemas.json](../infrastructure/table-schemas.json). The DynamoDB Local integration test creates tables from this manifest.
+All eleven `daanloop-staging-*` tables were verified active in AWS Mumbai (`ap-south-1`) on 19 December 2026. `DaanloopStagingDatabase` creates on-demand tables with retention on removal. `RegistrationRequests` was added to the original ten tables by a reviewed, additive CDK update.
 
-## 1. Design Strategy
+Donor records contain no account identity or personal contact fields. Registration requests contain the applicant's contact details and affiliation in a separate table. Cognito stores staff and NGO identities and passwords. Local development stores demo accounts with salted password hashes in SQLite and uses a private local pepper. DynamoDB remains authoritative for cloud operations. Never store plaintext credentials, raw tracking tokens, Cognito JWTs or AWS keys in tables or audit metadata.
 
-Blanket Run uses **dedicated domain tables in Amazon DynamoDB** (On-Demand billing for campus traffic elasticity) with **strict IAM isolation**—most importantly separating `TrackingTokens` from all staff/NGO-accessible tables so a code bug in a volunteer, admin, or NGO Lambda can never read token hashes.
+## 2. Table and key summary
 
-- **Zero PII:** No `donorName`, `donorEmail`, `donorPhone`, or `donorUserId` attributes exist in any table.
-- **Transactional Integrity:** Multi-entity mutations (e.g., reservation, verification, delivery confirmation) use `TransactWriteItems` with conditional expressions.
-- **Automatic Cleanup:** DynamoDB TTL is enabled on `Donations` (for abandoned `DRAFT`s), `IdempotencyKeys`, and optional token expiration.
+All partition, sort and GSI key attributes below are strings (`S`). TTL fields, when present, are numeric Unix epoch seconds. Other fields are documented in the entity sections. DynamoDB does not require fixed column declarations beyond keys/index attributes. Physical table names in staging are the names below prefixed by `daanloop-staging-`.
 
----
+| Table | Partition key | Sort key | Global secondary indexes (PK / SK) | TTL attribute | Lambda environment variable |
+| --- | --- | --- | --- | --- | --- |
+| `Locations` | `locationId` | — | `QrReferenceIndex`: `qrReference` | — | `LOCATIONS_TABLE` |
+| `Donations` | `donationId` | — | `LocationStatusIndex`: `locationId` / `statusSubmittedAt`; `BatchIndex`: `collectionBatchId` / `donationId` | `ttl` | `DONATIONS_TABLE` |
+| `TrackingTokens` | `tokenHash` | — | — | `expiresAt` | `TRACKING_TOKENS_TABLE` |
+| `IdempotencyKeys` | `idempotencyKey` | — | — | `ttl` | `IDEMPOTENCY_KEYS_TABLE` |
+| `CollectionBatches` | `batchId` | — | `VolunteerBatchIndex`: `assignedVolunteerId` / `createdAt`; `LocationBatchIndex`: `locationId` / `createdAt` | — | `COLLECTION_BATCHES_TABLE` |
+| `Inventory` | `PK` | `SK` | `GSI1`: `GSI1PK` / `GSI1SK` | — | `INVENTORY_TABLE_NAME` |
+| `NgoRequests` | `requestId` | — | `NgoIndex`: `ngoId` / `requestedAt`; `StatusIndex`: `status` / `requestedAt` | — | `NGO_REQUESTS_TABLE` |
+| `Deliveries` | `deliveryId` | — | `VolunteerDeliveryIndex`: `assignedVolunteerId` / `createdAt`; `NgoDeliveryIndex`: `ngoId` / `createdAt` | — | `DELIVERIES_TABLE` |
+| `Notifications` | `recipientUserId` | `sk` | — | `ttl` | `NOTIFICATIONS_TABLE` |
+| `RegistrationRequests` | `requestId` | — | — | — | `REGISTRATION_REQUESTS_TABLE` |
+| `AuditLogs` | `entityKey` | `timestampEventId` | `ActorIndex`: `performedBy` / `timestampEventId` | — | `AUDIT_LOGS_TABLE` |
 
-## 2. Table Definitions
+## 3. Entity definitions
 
-### 2.1 `Locations`
-Stores the three fixed campus drop points.
+### 3.1 Locations
 
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `locationId` (`S`) | `LOC-01`, `LOC-02`, `LOC-03` |
-| **GSI: `QrReferenceIndex`** | PK: `qrReference` (`S`) | Resolve scanned QR code to `locationId` |
+The three seeded locations are `LOC-01` Girls' Hostel, `LOC-02` Boys' Hostel and `LOC-03` Residential Area.
 
-**Attributes:** `locationId`, `locationName`, `qrReference`, `active` (`BOOL`), `createdAt`, `updatedAt`.
+- `locationId` (PK), `locationName`, `qrReference`, `active` (boolean), optional `storageNote`, creation/update timestamps when present.
+- `QrReferenceIndex` resolves a scanned opaque token. The location is read again to validate the current reference and active state. Admin QR rotation and active state updates are audited. Historical donation location binding persists.
 
----
+### 3.2 Donations
 
-### 2.2 `Donations`
-Stores anonymous donation submissions.
+- `donationId` (PK), `locationId`, `locationName`, `declaredItems` (array of `{category, quantity}`), `status`, `createdAt`.
+- `ttl` (two hours on DRAFT), `draftSecretHash` (SHA-256), `uploadKey`, `uploadContentType`, `uploadContentLength` while uploading, `submissionSecretHash` for retry authorization after submit.
+- `photoKey` (sanitized private JPEG key), `submittedAt`, `statusSubmittedAt` (`STATUS#timestamp`), `collectionBatchId`, optional `verifiedItems` (category, usableQuantity, rejectedQuantity, reason), `verifiedAt`, `verificationNote`.
+- States: `DRAFT`, `PENDING_COLLECTION`, `COLLECTED`, `VERIFIED`, `PARTIALLY_VERIFIED`, `REJECTED`, `COMPLETED`. The submission transaction removes draft TTL and upload metadata, records the keyed tracking hash in its separate table and changes status. The batch index locates donations in a collection. Pending location queries exclude already claimed donations.
 
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `donationId` (`S`) | e.g., `D-8F31A2C4` |
-| **GSI: `LocationStatusIndex`** | PK: `locationId` (`S`), SK: `statusSubmittedAt` (`S`, e.g. `PENDING_COLLECTION#2026-12-17T06:30:00Z`) | Volunteer pending queue grouped/filtered by location |
-| **GSI: `BatchIndex`** | PK: `collectionBatchId` (`S`), SK: `donationId` (`S`) | Fetch all donations inside a collection batch |
+### 3.3 TrackingTokens (isolated)
 
-**Attributes:** `donationId`, `locationId`, `declaredItems` (`L` of `{ category, quantity }`), `photoKey`, `status` (`DRAFT` | `PENDING_COLLECTION` | `COLLECTED` | `VERIFIED` | `PARTIALLY_VERIFIED` | `REJECTED` | `COMPLETED`), `submittedAt`, `collectionBatchId`, `verifiedItems`, `verifiedAt`, `ttl` (`N`, set on `DRAFT`, removed on submit).
+- `tokenHash` (PK, HMAC-SHA256 of the private token using the Secrets Manager pepper), `donationId`, `createdAt`, optional `expiresAt`.
+- Only donor submission can put the mapping and donor tracking can get it. Other Lambda roles, including administrator handlers, have no access to this table or the pepper secret. No raw token is stored. TTL is configured for optional expiration; the current submission flow does not populate an expiration by default.
 
----
+### 3.4 IdempotencyKeys
 
-### 2.3 `TrackingTokens` *(Isolated IAM Table)*
-Maps keyed token hashes to `donationId`. **Accessible ONLY by anonymous donation submit & track Lambdas.**
+- `idempotencyKey` (PK, scoped by operation/actor or donation), `operation`, `statusCode`, `responseBody`, `createdAt`, `ttl` (24 hours), and operation-specific input signature where applicable.
+- Repeated state-changing requests with the same logical key cannot duplicate stock mutations. Payload conflicts or invalid state transitions are rejected. Donation submission idempotency records omit the private tracking token and cannot reissue it.
 
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `tokenHash` (`S`) | `HMAC-SHA256(trackingToken, TOKEN_PEPPER)` |
+### 3.5 CollectionBatches
 
-**Attributes:** `tokenHash`, `donationId`, `createdAt`, `expiresAt` (`N`, optional TTL).
+- `batchId` (PK), `locationId`, `donationIds` (unique list), optional `assignedVolunteerId`, `status`, `createdAt`, `updatedAt`, and `verification` with per-category totals, per-donation inspections, volunteer ID and verification timestamp.
+- States: `CREATED`, `ASSIGNED`, `COLLECTED`, `VERIFIED`, `PARTIALLY_VERIFIED`, `CANCELLED`. Volunteer/location indexes query assigned work and history. An uncollected cancellation releases donation claims atomically. Verification creates usable inventory at the collection location.
 
----
+### 3.6 Inventory
 
-### 2.4 `CollectionBatches`
-Groups multiple donations from a single drop location for one volunteer collection trip and bulk verification.
+The physical stock model uses individual records for each location/category/state. Stored quantities are not a collection of counter columns in one item.
 
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `batchId` (`S`) | e.g., `BATCH-01J...` |
-| **GSI: `VolunteerBatchIndex`** | PK: `assignedVolunteerId` (`S`), SK: `createdAt` (`S`) | Volunteer's assigned collection tasks |
-| **GSI: `LocationBatchIndex`** | PK: `locationId` (`S`), SK: `createdAt` (`S`) | Admin location-wise collection history |
+```json
+{
+  "PK": "LOC-01",
+  "SK": "blankets#AVAILABLE",
+  "GSI1PK": "AVAILABLE",
+  "GSI1SK": "blankets#LOC-01",
+  "locationId": "LOC-01",
+  "category": "blankets",
+  "status": "AVAILABLE",
+  "quantity": 4,
+  "version": 1,
+  "updatedAt": "2026-12-19T13:00:00Z"
+}
+```
 
-**Attributes:** `batchId`, `locationId`, `donationIds` (`L`), `assignedVolunteerId`, `status` (`CREATED` | `ASSIGNED` | `COLLECTED` | `VERIFIED` | `PARTIALLY_VERIFIED` | `CANCELLED`), `verification`, `createdAt`, `updatedAt`. Cancellation is permitted only before collection and atomically releases all linked pending donations while preserving the batch history and audit record.
+States are `AVAILABLE`, `RESERVED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, and `MISSING`. Category and location summaries aggregate these rows for the UI. Every negative stock delta requires sufficient current quantity. Positive deltas add to the matching record and increment its version. `GSI1` provides status/category/location access. Verified quantities and authorized adjustments are credited to `AVAILABLE`. Movements preserve the total across states and never allow a negative row.
 
----
+### 3.7 NgoRequests
 
-### 2.5 Inventory
+- `requestId` (PK), `ngoId` (Cognito sub), `requestedItems`, optional `approvedItems`, `reservedAllocations` (locationId, category, quantity), `urgent`, `notes`, `status`, `requestedAt`, optional `approvedAt`, `approvedBy`, `rejectionReason`, `rejectedAt`, `rejectedBy`, `cancelledAt`, `deliveryId`.
+- States: `PENDING`, `APPROVED`, `PARTIALLY_APPROVED`, `REJECTED`, `CANCELLED`, `COMPLETED`. `NgoIndex` supports own request history and `StatusIndex` supports status queries. Approval atomically reserves explicit location allocations. Delivery creation records the associated `deliveryId` to prevent duplicate deliveries. Eligible cancellation before delivery creation releases reservations.
 
-Verified stock is recorded per collection location and clothing category, with distinct records for each allocation status.
+### 3.8 Deliveries
 
-| Key / Index | Attributes |
+- `deliveryId` (PK), `requestId`, `ngoId`, optional `assignedVolunteerId`, `status`, `approvedItems`, `reservedAllocations`, `createdAt`, `updatedAt`, optional `assignedAt`, `pickedUpAt`, `dispatchedAt`, `confirmedAt`, `discrepancy` (reason, expected/received/missing quantities by allocation, reporter and timestamp).
+- States: `PENDING_ASSIGNMENT`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `DISCREPANCY`. Indexes use assigned volunteer and NGO identity. Pickup, dispatch, receipt and discrepancy changes move stock in the same transaction as delivery state and audit. Missing items are explicitly recorded as `MISSING` inventory.
+
+### 3.9 Notifications
+
+- `recipientUserId` (PK, Cognito sub), `sk` (`createdAt#notificationId`), `notificationId`, `recipientRole`, `eventType`, `title`, `message`, `relatedEntityType`, `relatedEntityId`, `deduplicationKey`, `isRead`, `createdAt`, optional `readAt`, `ttl`.
+- Event processing creates user-specific notifications using a deterministic deduplication key and conditional writes. The authenticated recipient may list/mark their own notifications only. The notification repository sets a 90-day TTL.
+
+### 3.10 RegistrationRequests
+
+Public volunteer or NGO applications. This table was added during the registration rollout. It is separate from stock requests in `NgoRequests` and separate from Cognito identities.
+
+```json
+{
+  "requestId": "<sha256-of-normalized-email>",
+  "role": "VOLUNTEER",
+  "name": "Example Applicant",
+  "email": "applicant@example.test",
+  "affiliation": "Campus department",
+  "message": "I would like to help.",
+  "status": "PENDING",
+  "requestedAt": "2026-12-19T14:00:00Z"
+}
+```
+
+| Attribute | Type | Meaning |
+| --- | --- | --- |
+| `requestId` | S, PK | SHA-256 digest of normalized lowercase email; makes repeated submissions idempotent |
+| `role` | S | `VOLUNTEER` or `NGO` only |
+| `name` | S | Applicant/contact name |
+| `email` | S | Normalized applicant email |
+| `affiliation` | S | Campus or NGO organization name |
+| `message` | S | Optional applicant message, stored as empty string when omitted |
+| `status` | S | `PENDING`, `APPROVING`, `APPROVED`, `REJECTED` |
+| `requestedAt` | S | Creation time |
+| `reviewedAt` | optional S | Latest claim/review time |
+| `reviewedBy` | optional S | Reviewing admin Cognito sub |
+| `accountId` | optional S | Provisioned Cognito sub on approval |
+
+There is no TTL or secondary index configured for this table. Admin review scans the table and sorts by newest request. Public submit can only put a new record if the key does not exist, and returns the same accepted response for duplicates. ADMIN is enforced on application list, approval and rejection. The approved password is sent to Cognito by the backend; a password is never a `RegistrationRequests` attribute. Audit data stores the hashed request ID and admin actor, without the initial password.
+
+Approval uses `PENDING → APPROVING` as a conditional claim, calls Cognito directory provisioning, then writes the final status and audit row in a transaction. If a claim is stuck after an interruption, approval may be retried after two minutes. The retry checks for an existing active account with the correct role/email and finalizes the review, or provisions the account if needed. Rejection is a conditional `PENDING → REJECTED` transaction. Completed approvals and rejections are idempotent. A rejected application cannot overwrite its existing record through public resubmission.
+
+### 3.11 AuditLogs
+
+- `entityKey` (PK, e.g. `DONATION#<id>`), `timestampEventId` (SK, timestamp#auditId), `auditId`, `entityType`, `entityId`, `actorId`, `actorRole`, `performedBy` (actor index), `action`, `timestamp`, optional `metadata`.
+- Optional outbox fields `eventPending`, `eventRetryCount`, `eventPublishedAt`, `eventFailedAt` track supported domain event publishing. The five-minute retry consumer scans pending event rows, retries with bounded attempts and updates delivery state. Entity/actor indexes support audits. Registration reviews use `REGISTRATION_REQUEST` with `REGISTRATION_APPROVED` or `REGISTRATION_REJECTED` actions.
+
+## 4. Transaction and privacy invariants
+
+| Mutation | Atomic operation |
 | --- | --- |
-| **PK** | PK = locationId |
-| **SK** | SK = category#status |
-| **GSI1** | GSI1PK = status, GSI1SK = category#locationId |
+| Donation submission | Conditional draft update, sanitized S3 key, tracking-token hash insert, idempotency record and audit row. S3 sanitization precedes the transaction |
+| Batch creation / cancellation | Conditional claim/release of pending donation records, batch state and audit record |
+| Batch verification | Conditional batch/donation transitions, positive `AVAILABLE` deltas for usable items, idempotency record and audit |
+| NGO approval | Negative `AVAILABLE` deltas guarded by current quantity, positive `RESERVED` deltas by allocation, conditional request status, idempotency and audit |
+| Eligible cancellation | Return reserved quantity to available stock, conditionally update request and audit |
+| Delivery creation | Create delivery record and conditionally attach a deliveryId to the approved request |
+| Pickup / dispatch | Conditional delivery state and paired stock rows (`RESERVED → PICKED_UP → IN_TRANSIT`) with audit |
+| Receipt / discrepancy | Deduct allocated in-transit stock, credit `DELIVERED` and `MISSING`, update delivery/request states, idempotency and audit |
+| Registration review | Conditional approval claim, external Cognito provisioning, transactional final application state and audit with retry recovery; rejection is one conditional DDB transaction |
 
-Each record stores locationId, category, status, quantity, version and updatedAt.
-Statuses are AVAILABLE, RESERVED, PICKED_UP, IN_TRANSIT, DELIVERED and MISSING. Only verified usable quantities and audited adjustments enter AVAILABLE. All quantities remain nonnegative and movements conserve total stock across statuses.
+All inventory rows stay nonnegative, moves conserve verified stock across statuses subject to audited adjustments, and donor tokens never appear in staff-facing responses. Transactions and operation-specific idempotency are implemented in the backend repositories, `backend/src/shared/transactions.ts` and the domain services. Conditional failures return conflicts, protecting against concurrent approval, stale state and retries.
 
----
+## 5. Team database operations
 
-### 2.6 `NgoRequests`
-Tracks clothing requests submitted by approved NGOs.
-
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `requestId` (`S`) | e.g., `REQ-01J...` |
-| **GSI: `NgoIndex`** | PK: `ngoId` (`S`), SK: `requestedAt` (`S`) | NGO request history |
-| **GSI: `StatusIndex`** | PK: `status` (`S`), SK: `requestedAt` (`S`) | Admin pending request queue |
-
-**Attributes:** `requestId`, `ngoId`, `requestedItems`, `approvedItems`, `reservedItems`, `urgent` (`BOOL`), `status` (`PENDING` | `APPROVED` | `PARTIALLY_APPROVED` | `REJECTED` | `CANCELLED` | `COMPLETED`), `requestedAt`, `approvedAt`, `rejectionReason`.
-
----
-
-### 2.7 `Deliveries`
-Tracks physical dispatch and receipt of reserved stock to NGOs.
-
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `deliveryId` (`S`) | e.g., `DEL-01J...` |
-| **GSI: `VolunteerDeliveryIndex`** | PK: `assignedVolunteerId` (`S`), SK: `createdAt` (`S`) | Volunteer's assigned deliveries |
-| **GSI: `NgoDeliveryIndex`** | PK: `ngoId` (`S`), SK: `createdAt` (`S`) | NGO's incoming & past deliveries |
-
-**Attributes:** `deliveryId`, `requestId`, `ngoId`, `volunteerId`, `items`, `status` (`ASSIGNED` | `PICKED_UP` | `IN_TRANSIT` | `DELIVERED` | `DISCREPANCY`), `dispatchTime`, `deliveryTime`, `confirmation`, `discrepancyNotes`, `createdAt`.
-
----
-
-### 2.8 `AuditLogs`
-Immutable timeline of every important operational event.
-
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `entityKey` (`S`, e.g. `DONATION#D-8F31A2C4`) | Entity-scoped audit history |
-| **SK** | `timestampEventId` (`S`, e.g. `2026-12-17T06:30:00Z#EVT-01J...`) | Chronological ordering |
-| **GSI: `ActorIndex`** | PK: `performedBy` (`S`), SK: `timestampEventId` (`S`) | Audit trail per staff member |
-
-**Attributes:** `entityKey`, `timestampEventId`, `eventId`, `entityType`, `entityId`, `action`, `performedBy` (Cognito `sub` or `ANONYMOUS_DONOR`), `timestamp`, `previousStatus`, `newStatus`, `details`.
-
----
-
-### 2.9 `Notifications`
-In-app notifications for volunteers, admins, and NGOs.
-
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `recipientUserId` (`S`) | Fetch notifications for user or role |
-| **SK** | `sk` (`S`, createdAt#notificationId) | Reverse-chronological listing |
-
-**Attributes:** `recipientKey`, `createdAtId`, `notificationId`, `type`, `payload`, `read` (`BOOL`), `createdAt`, `ttl` (`N`, e.g. 90 days).
-
----
-
-### 2.10 `IdempotencyKeys`
-Prevents duplicate mutations on retried API requests.
-
-| Key / Index | Attribute(s) | Purpose |
-| :--- | :--- | :--- |
-| **PK** | `idempotencyKey` (`S`) | Client-provided UUIDv4 scoped by route |
-
-**Attributes:** `idempotencyKey`, `operation`, `statusCode`, `responseBody`, `createdAt`, `ttl` (`N`, 24 hours).
-
----
-
-## 3. Atomic Transaction Blueprints
-
-### 3.1 NGO Request Approval (Atomic Stock Reservation)
-Executed in a single `TransactWriteItems` call:
-1. **Put** `IdempotencyKeys` with `ConditionExpression: attribute_not_exists(idempotencyKey)`.
-2. **For each approved category**, **Update** `Inventory`:
-   - `SET availableQuantity = availableQuantity - :qty, reservedQuantity = reservedQuantity + :qty, version = version + :one, updatedAt = :now`
-   - `ConditionExpression: availableQuantity >= :qty`
-3. **Update** `NgoRequests`:
-   - `SET #status = :approvedStatus, approvedItems = :approved, reservedItems = :approved, approvedAt = :now`
-   - `ConditionExpression: #status = :pending`
-4. **Put** `AuditLogs` record.
-
-> If two admins/requests race for the last 10 jeans (requesting 7 and 6), the second transaction fails cleanly with `TransactionCanceledException` (`ConditionalCheckFailed`) and returns `409 Conflict`—`availableQuantity` can never go negative.
-
-### 3.2 Delivery Receipt Confirmation (Single-Deduction Guarantee)
-Executed in a single `TransactWriteItems` call:
-1. **Put** `IdempotencyKeys` with `ConditionExpression: attribute_not_exists(idempotencyKey)`.
-2. **For each delivered category**, **Update** `Inventory`:
-   - `SET inTransitQuantity = inTransitQuantity - :qty, deliveredQuantity = deliveredQuantity + :qty, version = version + :one, updatedAt = :now`
-   - `ConditionExpression: inTransitQuantity >= :qty`
-3. **Update** `Deliveries`:
-   - `SET #status = :delivered, deliveryTime = :now, confirmation = :conf`
-   - `ConditionExpression: #status = :inTransit`
-4. **Update** `NgoRequests`:
-   - `SET #status = :completed`
-5. **Put** `AuditLogs` record.
-
-### 3.3 Batch Verification (Verified-Only Inventory Commit)
-Executed in a single `TransactWriteItems` call (or chunked with idempotency guard if batch > 20 donations):
-1. **Put** `IdempotencyKeys` with `ConditionExpression: attribute_not_exists(idempotencyKey)`.
-2. **For each verified usable category**, **Update** `Inventory`:
-   - `SET verifiedQuantity = if_not_exists(verifiedQuantity, :zero) + :qty, availableQuantity = if_not_exists(availableQuantity, :zero) + :qty, version = if_not_exists(version, :zero) + :one, updatedAt = :now`
-3. **Update** `CollectionBatches` (`ConditionExpression: #status = :collected` → `VERIFIED`).
-4. **Put** `AuditLogs` record capturing declared vs. verified vs. rejected discrepancies.
+- Update the authoritative [table manifest](../infrastructure/table-schemas.json), related TypeScript types, handler permission definitions and tests before deploying schema changes. Use `node infrastructure/staging.mjs database <profile> --plan` to inspect the change, apply it, then deploy updated backend code. Check the CloudFormation status and DynamoDB active state. All existing tables are retained under regular updates.
+- DynamoDB Local tests create and clean isolated localhost tables based on the manifest. Local application workflow uses SQLite at `backend/.local-data/blanket-run.sqlite`, including its own registration requests and staff account records. Set a separate `DAANLOOP_LOCAL_DB` for independent testing. Neither local database nor its secrets belong in Git.
+- Verify the effective environment from CloudFormation outputs. Do not copy AWS credentials, pool passwords or the tracking pepper into `.env` or shared docs. Read the [runbook](../setup.md) for region selection, credentials and deployment commands.
