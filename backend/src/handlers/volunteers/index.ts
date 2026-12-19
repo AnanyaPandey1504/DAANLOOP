@@ -62,13 +62,27 @@ export const pendingDonations = handler(async (event) => {
   const rows = await Promise.all(selected.map((row) => donations.listAtLocation(row.locationId, true)));
   return rows.flat().map(publicDonation);
 });
-export const donationDetails = handler(async (event) => {
-  const row = await donations.get(idFrom(event));
+async function requireVolunteerDonationAssignment(donationId: string, auth: AuthContext) {
+  // Admins may inspect donations. Volunteers may access details/photos only
+  // when the donation belongs to a batch assigned to their own account.
+  if (isAdmin(auth)) return;
+  const assignedBatches = await repository.getBatchesByVolunteer(auth.userId);
+  const isAssigned = assignedBatches.some((batch) => batch.donationIds.includes(donationId));
+  // Return 404 rather than revealing whether another volunteer owns the donation.
+  if (!isAssigned) throw new NotFoundError('Donation not found.');
+}
+
+export const donationDetails = handler(async (event, auth) => {
+  const donationId = idFrom(event);
+  await requireVolunteerDonationAssignment(donationId, auth);
+  const row = await donations.get(donationId);
   if (!row || row.status === 'DRAFT') throw new NotFoundError('Donation not found.');
   return { ...publicDonation(row), photoUrl: row.photoKey ? await photos.presignRead(row.photoKey) : undefined };
 });
-export const photoRead = handler(async (event) => {
-  const row = await donations.get(idFrom(event));
+export const photoRead = handler(async (event, auth) => {
+  const donationId = idFrom(event);
+  await requireVolunteerDonationAssignment(donationId, auth);
+  const row = await donations.get(donationId);
   if (!row || row.status === 'DRAFT' || !row.photoKey) throw new NotFoundError('Photo not found.');
   return { photoUrl: await photos.presignRead(row.photoKey) };
 });
