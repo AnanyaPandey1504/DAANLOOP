@@ -40,13 +40,36 @@ function value(outputs, key) {
   if (!outputs[key]) throw new Error(`Missing expected CloudFormation output ${key}`);
   return outputs[key];
 }
+
 function deploy(component, context = {}) {
-  const args = ['--no-install', 'cdk', '--app', `npx --no-install tsx infrastructure/${component}.ts`, '--profile', profile, '--output', join(root, '.deployment', 'cdk', component)];
-  for (const [key, val] of Object.entries(context)) args.push('-c', `${key}=${val}`);
-  command(npx, [...args, 'diff']);
-  if (component === 'backend') command(process.execPath, ['infrastructure/verify-backend-template.mjs', join(root, '.deployment', 'cdk', component, 'DaanloopStagingBackend.template.json')]);
-  if (!planOnly) command(npx, [...args, 'deploy']);
+  const cdk = join(root, 'node_modules', 'aws-cdk', 'bin', 'cdk');
+  const args = [
+    '--app',
+    `npx --no-install tsx infrastructure/${component}.ts`,
+    '--profile',
+    profile,
+    '--output',
+    join(root, '.deployment', 'cdk', component),
+  ];
+
+  for (const [key, val] of Object.entries(context)) {
+    args.push('-c', `${key}=${val}`);
+  }
+
+  command(process.execPath, [cdk, ...args, 'diff']);
+
+  if (component === 'backend') {
+    command(process.execPath, [
+      'infrastructure/verify-backend-template.mjs',
+      join(root, '.deployment', 'cdk', component, 'DaanloopStagingBackend.template.json'),
+    ]);
+  }
+
+  if (!planOnly) {
+    command(process.execPath, [cdk, ...args, 'deploy']);
+  }
 }
+
 const identity = aws(['sts', 'get-caller-identity']);
 console.log(`AWS account ${identity.Account}, region ${region}, profile ${profile}.`);
 
