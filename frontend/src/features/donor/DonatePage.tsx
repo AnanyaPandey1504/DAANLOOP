@@ -1,8 +1,8 @@
 
 import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Camera, MapPin } from 'lucide-react';
+import { Camera, Download, MapPin, Search } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PortalShell } from '@/components/shared/PortalShell';
 import { CLOTHING_CATEGORIES } from '@/lib/constants';
@@ -18,9 +18,9 @@ import {
   preparePhoto,
   resolveDropPoint,
   submitDraft,
-  type DonationReceipt,
   type Draft,
 } from './donation-api';
+import { useDonationFlow, type SubmittedReceipt } from './DonationFlow';
 
 function formatPhotoSize(bytes: number) {
   if (bytes < 1024 * 1024) return Math.ceil(bytes / 1024) + ' KB';
@@ -29,10 +29,13 @@ function formatPhotoSize(bytes: number) {
 
 export function DonatePage() {
   const { qrReference = '' } = useParams();
+  const { receipt } = useDonationFlow();
 
   return (
     <PortalShell section="Donation">
-      <DonationForm key={qrReference} reference={qrReference} />
+      {receipt
+        ? <Receipt receipt={receipt} />
+        : <DonationForm key={qrReference} reference={qrReference} />}
     </PortalShell>
   );
 }
@@ -52,7 +55,7 @@ function DonationForm({ reference }: { reference: string }) {
     key: string;
     uploaded: boolean;
   }>();
-  const [receipt, setReceipt] = useState<DonationReceipt>();
+  const { saveReceipt } = useDonationFlow();
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
 
@@ -128,9 +131,11 @@ function DonationForm({ reference }: { reference: string }) {
 
       setStage('Submitting donation...');
 
-      setReceipt(
-        await submitDraft(current.draft, current.key)
-      );
+      saveReceipt({
+        ...await submitDraft(current.draft, current.key),
+        locationName: point.data.locationName,
+        declaredItems: result.data.declaredItems,
+      });
     } catch (error) {
       if (
         current?.uploaded &&
@@ -148,10 +153,6 @@ function DonationForm({ reference }: { reference: string }) {
     } finally {
       setStage('');
     }
-  }
-
-  if (receipt) {
-    return <Receipt receipt={receipt} />;
   }
 
   return (
@@ -283,16 +284,32 @@ function DonationForm({ reference }: { reference: string }) {
   );
 }
 
-function Receipt({ receipt }: { receipt: DonationReceipt }) {
+function Receipt({ receipt }: { receipt: SubmittedReceipt }) {
+  const navigate = useNavigate();
+  const { key } = useLocation();
+  const [downloading, setDownloading] = useState(false);
   const [message, setMessage] = useState('');
+
+  async function download() {
+    setDownloading(true);
+    setMessage('');
+    try {
+      const { downloadReceipt } = await import('./download-receipt');
+      await downloadReceipt(receipt);
+    } catch {
+      setMessage('Could not download the PDF. Try again or save both codes above.');
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   return (
     <section className="portal-panel mx-auto max-w-2xl space-y-5">
       <h1 className="portal-title">Donation submitted</h1>
 
       <p className="text-pine-body">
-        Save both codes to track your donation. Your private token is
-        shown only once.
+        Download your receipt before leaving this page. Keep it private so only
+        you can track your donation.
       </p>
 
       <dl className="space-y-3 rounded-xl bg-snow p-4">
@@ -311,30 +328,21 @@ function Receipt({ receipt }: { receipt: DonationReceipt }) {
         </div>
       </dl>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="pine"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(
-                receipt.donationId + '\n' + receipt.trackingToken
-              );
-
-              setMessage('Receipt copied.');
-            } catch {
-              setMessage('Select and copy the values above.');
-            }
-          }}
-        >
-          Copy receipt
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Button variant="pine" disabled={downloading} onClick={download}>
+          <Download size={17} aria-hidden="true" />
+          {downloading ? 'Preparing PDF…' : 'Download receipt'}
         </Button>
 
-        <Link className="font-semibold text-verified underline" to="/track">
-          Track a donation
-        </Link>
-
-        <span role="status">{message}</span>
+        <Button
+          variant="secondary"
+          onClick={() => navigate('/track', { state: { receiptKey: key } })}
+        >
+          <Search size={17} aria-hidden="true" />
+          Track donation
+        </Button>
       </div>
+      {message && <p role="alert" className="portal-error">{message}</p>}
     </section>
   );
 }

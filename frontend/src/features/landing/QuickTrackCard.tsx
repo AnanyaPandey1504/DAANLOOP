@@ -3,7 +3,7 @@ import { Check, KeyRound, Search } from 'lucide-react';
 import { WinterElement } from './WinterElement';
 import { Button } from '@/components/ui/Button';
 import { StatusBadge } from '@/components/shared/StatusBadge';
-import { trackDonationSchema } from '@/lib/schemas';
+import { trackDonationSchema, type TrackDonationInput } from '@/lib/schemas';
 import { trackDonation } from '@/features/donor/donation-api';
 import type { DonationTrackResponse } from '@/types/donation';
 
@@ -13,10 +13,13 @@ const milestones: Record<DonationTrackResponse['status'], number> = {
   VERIFIED: 3, PARTIALLY_VERIFIED: 3, REJECTED: 3, COMPLETED: 3,
 };
 
-export function QuickTrackCard({ standalone = false }: { standalone?: boolean }) {
+export function QuickTrackCard({ standalone = false, receipt }: {
+  standalone?: boolean;
+  receipt?: TrackDonationInput;
+}) {
   const Heading = standalone ? 'h1' : 'h2';
-  const [donationId, setDonationId] = useState('');
-  const [trackingToken, setTrackingToken] = useState('');
+  const [donationId, setDonationId] = useState(receipt?.donationId ?? '');
+  const [trackingToken, setTrackingToken] = useState(receipt?.trackingToken ?? '');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DonationTrackResponse | null>(null);
 
@@ -50,7 +53,11 @@ export function QuickTrackCard({ standalone = false }: { standalone?: boolean })
       <Heading className="portal-title font-display text-pine">
         Track your {standalone ? 'donation' : <em className="festive-word">donation</em>}
       </Heading>
-      <p className="mt-2 text-pine-body">Enter both codes from your receipt.</p>
+      <p className="mt-2 text-pine-body">
+        {receipt && donationId === receipt.donationId && trackingToken === receipt.trackingToken
+          ? 'Your codes are filled in. Select Check status to see the latest update.'
+          : 'Enter both codes from your receipt.'}
+      </p>
 
       <form onSubmit={handleSubmit} className="mt-7 grid gap-3.5 md:grid-cols-[1fr_1.45fr_auto]">
         <div>

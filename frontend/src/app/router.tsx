@@ -4,6 +4,7 @@ import { QuickTrackCard } from '@/features/landing/QuickTrackCard';
 import { PortalShell } from '@/components/shared/PortalShell';
 import { ScanPage } from '@/features/donor/ScanPage';
 import { DonatePage } from '@/features/donor/DonatePage';
+import { DonationFlow, useDonationFlow } from '@/features/donor/DonationFlow';
 import { AuthCallbackPage } from '@/features/auth/AuthCallbackPage';
 import { SignupPage } from '@/features/auth/SignupPage';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -18,11 +19,27 @@ import { VolunteerPage } from '@/features/operations/VolunteerPage';
 import { NgoDeliveriesPage, NgoInventoryPage } from '@/features/operations/NgoOperations';
 import { RoleGuard } from './guards';
 
+function TrackPage() {
+  const { receipt } = useDonationFlow();
+  return (
+    <PortalShell section="Tracking">
+      <div className="mx-auto max-w-4xl">
+        <QuickTrackCard key={receipt?.donationId} standalone receipt={receipt} />
+      </div>
+    </PortalShell>
+  );
+}
+
 export const router = createBrowserRouter([
   { path: '/', element: <LandingPage /> },
   { path: '/donate', element: <ScanPage /> },
-  { path: '/donate/:qrReference', element: <DonatePage /> },
-  { path: '/track', element: <PortalShell section="Tracking"><div className="mx-auto max-w-4xl"><QuickTrackCard standalone /></div></PortalShell> },
+  {
+    element: <DonationFlow />,
+    children: [
+      { path: '/donate/:qrReference', element: <DonatePage /> },
+      { path: '/track', element: <TrackPage /> },
+    ],
+  },
   { path: '/login', element: <LoginPage /> },
   { path: '/signup', element: <SignupPage /> },
   { path: '/auth/callback', element: <AuthCallbackPage /> },
