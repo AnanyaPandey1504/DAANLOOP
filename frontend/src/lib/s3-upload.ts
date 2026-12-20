@@ -1,5 +1,5 @@
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export function validateDonationPhoto(file: File): string | null {
   if (!ALLOWED_TYPES.has(file.type)) {
