@@ -81,6 +81,27 @@ const storage = stack('DaanloopStagingStorage');
 const photosBucket = value(storage, 'S3PHOTOSBUCKET');
 const pepperArn = value(storage, 'TOKENPEPPERSECRETARN');
 
+// Amplify can report success even when only index.html is reachable.
+async function verifyFrontend(origin, expectedHtml) {
+  const page = await fetch(origin, { signal: AbortSignal.timeout(30000) });
+  assert.ok(page.ok, `Homepage returned HTTP ${page.status}`);
+  const html = await page.text();
+  assert.ok(html.includes('id="root"'), 'Missing frontend root element');
+  const assets = [...html.matchAll(/(?:src|href)="(\/(?:assets|fonts)\/[^"]+)"/g)].map(match => match[1]);
+  assert.ok(assets.some(path => path.endsWith('.js')), 'Missing application script');
+  assert.ok(assets.some(path => path.endsWith('.css')), 'Missing application stylesheet');
+  if (expectedHtml) assert.equal(html, expectedHtml, 'Amplify is serving a different build');
+  await Promise.all(assets.map(async path => {
+    const response = await fetch(new URL(path, origin), { signal: AbortSignal.timeout(30000) });
+    assert.ok(response.ok, `${path} returned HTTP ${response.status}`);
+    const type = response.headers.get('content-type') ?? '';
+    const expected = path.endsWith('.js') ? /javascript/ : path.endsWith('.css') ? /text\/css/ : /font|woff/;
+    assert.match(type, expected, `${path} returned unexpected content type ${type}`);
+    assert.ok((await response.arrayBuffer()).byteLength, `${path} is empty`);
+  }));
+  console.log(`Homepage and ${assets.length} frontend assets verified`);
+}
+
 async function main() {
   if (action === 'status') {
     const result = aws(['cloudformation', 'list-stacks']);
@@ -140,6 +161,7 @@ async function main() {
       const status = job.job.summary.status;
       console.log('Amplify deployment', status);
       if (status === 'SUCCEED') {
+        await verifyFrontend(frontendOrigin, readFileSync(join(root, 'frontend', 'dist', 'index.html'), 'utf8'));
         console.log(`Frontend published at ${frontendOrigin}`);
         return;
       }
@@ -149,6 +171,7 @@ async function main() {
     throw new Error(`Amplify deployment is still running. Check job ${deployment.jobId} in the console.`);
   }
   if (action === 'verify') {
+    await verifyFrontend(frontendOrigin);
     for (const path of ['/health', '/locations']) {
       const response = await fetch(apiBase + path, { headers: { Origin: frontendOrigin }, signal: AbortSignal.timeout(30000) });
       assert.ok(response.ok, `${path} returned HTTP ${response.status}`);
