@@ -10,7 +10,7 @@ import { createDonationSchema } from '@/lib/schemas';
 import {
   compressDonationPhoto,
   uploadToPresignedUrl,
-  validateDonationPhoto,
+  MAX_ORIGINAL_MB,
 } from '@/lib/s3-upload';
 import { ApiError, generateIdempotencyKey } from '@/lib/api-client';
 import {
@@ -21,6 +21,11 @@ import {
   type DonationReceipt,
   type Draft,
 } from './donation-api';
+
+function formatPhotoSize(bytes: number) {
+  if (bytes < 1024 * 1024) return Math.ceil(bytes / 1024) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
 
 export function DonatePage() {
   const { qrReference = '' } = useParams();
@@ -40,7 +45,8 @@ function DonationForm({ reference }: { reference: string }) {
   });
 
   const [quantities, setQuantities] = useState<Record<string, string>>({});
-  const [file, setFile] = useState<File>();
+  const [photo, setPhoto] = useState<{ file: File; originalSize: number }>();
+  const [preparing, setPreparing] = useState(false);
   const [work, setWork] = useState<{
     draft: Draft;
     key: string;
@@ -50,10 +56,28 @@ function DonationForm({ reference }: { reference: string }) {
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
 
+  async function selectPhoto(input: HTMLInputElement) {
+    const original = input.files?.[0];
+    setError('');
+    setPhoto(undefined);
+    if (!original) return;
+
+    setPreparing(true);
+    try {
+      const file = await compressDonationPhoto(original);
+      setPhoto({ file, originalSize: original.size });
+    } catch (error) {
+      input.value = '';
+      setError(error instanceof Error ? error.message : 'Could not prepare the photo.');
+    } finally {
+      setPreparing(false);
+    }
+  }
+
   async function donate(event: FormEvent) {
     event.preventDefault();
 
-    if (stage || !point.data) return;
+    if (preparing || stage || !point.data) return;
 
     setError('');
 
@@ -73,30 +97,8 @@ function DonationForm({ reference }: { reference: string }) {
       );
     }
 
-    if (!file) {
+    if (!photo) {
       return setError('Choose a photo of the donated clothes.');
-    }
-
-    let compressedFile: File;
-
-    try {
-      setStage('Compressing photograph...');
-
-      compressedFile = await compressDonationPhoto(file);
-
-      const photoError = validateDonationPhoto(compressedFile);
-
-      if (photoError) {
-        throw new Error(photoError);
-      }
-    } catch (error) {
-      setStage('');
-
-      return setError(
-        error instanceof Error
-          ? error.message
-          : 'Could not compress photograph.'
-      );
     }
 
     let current = work;
@@ -117,12 +119,8 @@ function DonationForm({ reference }: { reference: string }) {
       if (!current.uploaded) {
         setStage('Uploading compressed photograph...');
 
-        const { uploadUrl } = await preparePhoto(
-          current.draft,
-          compressedFile
-        );
-
-        await uploadToPresignedUrl(uploadUrl, compressedFile);
+        const { uploadUrl } = await preparePhoto(current.draft, photo.file);
+        await uploadToPresignedUrl(uploadUrl, photo.file);
 
         current = { ...current, uploaded: true };
         setWork(current);
@@ -233,16 +231,22 @@ function DonationForm({ reference }: { reference: string }) {
               type="file"
               accept="image/jpeg,image/png,image/webp"
               capture="environment"
-              disabled={Boolean(stage) || work?.uploaded}
-              required={!file}
-              onChange={(event) =>
-                setFile(event.target.files?.[0])
-              }
+              disabled={preparing || Boolean(stage) || work?.uploaded}
+              required={!photo}
+              aria-describedby="photo-status"
+              onChange={(event) => void selectPhoto(event.currentTarget)}
             />
 
-            <span className="block text-sm text-frost-muted">
-              JPEG, PNG, or WebP up to 20 MB. Your photo will be
-              automatically compressed before upload.
+            <span id="photo-status" role="status" className="block text-sm text-frost-muted">
+              {preparing ? (
+                'Compressing photo…'
+              ) : photo ? (
+                <>
+                  {formatPhotoSize(photo.originalSize)} original · {formatPhotoSize(photo.file.size)} to upload
+                </>
+              ) : (
+                <>JPEG, PNG or WebP up to {MAX_ORIGINAL_MB} MB. We compress it automatically.</>
+              )}
             </span>
           </label>
 
@@ -256,12 +260,12 @@ function DonationForm({ reference }: { reference: string }) {
             <Button
               type="submit"
               variant="pine"
-              disabled={Boolean(stage)}
+              disabled={preparing || Boolean(stage)}
             >
               {stage || (work ? 'Retry donation' : 'Submit donation')}
             </Button>
 
-            {work && !stage && (
+            {work && !stage && !preparing && (
               <Button
                 variant="ghost"
                 onClick={() => {

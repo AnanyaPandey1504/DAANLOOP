@@ -1,97 +1,56 @@
-
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
-const MAX_INPUT_BYTES = 20 * 1024 * 1024; // 20 MB
+export const MAX_ORIGINAL_MB = 50;
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_EDGE = 1600;
 
 export async function compressDonationPhoto(file: File): Promise<File> {
-  if (file.size === 0) {
-    throw new Error('Choose a photo that is not empty.');
+  if (!file.size) throw new Error('Choose a photo that is not empty.');
+  if (file.size > MAX_ORIGINAL_MB * 1024 * 1024) {
+    throw new Error(`Choose a photo up to ${MAX_ORIGINAL_MB} MB.`);
   }
-
-  if (file.size > MAX_INPUT_BYTES) {
-    throw new Error('Original photo must be 20 MB or smaller.');
-  }
-
   if (!ALLOWED_TYPES.has(file.type)) {
-    throw new Error('Please select a JPEG, PNG, or WebP photograph.');
+    throw new Error('Choose a JPEG, PNG, or WebP photo.');
   }
 
-  let bitmap: ImageBitmap;
-
+  const image = new Image();
+  const url = URL.createObjectURL(file);
+  const canvas = document.createElement('canvas');
   try {
-    bitmap = await createImageBitmap(file);
-  } catch {
-    throw new Error(
-      'This photo format is not supported. Please select a JPEG, PNG, or WebP image.'
-    );
-  }
+    image.src = url;
+    try {
+      await image.decode();
+    } catch {
+      throw new Error('This photo could not be opened. Choose a different photo.');
+    }
 
-  try {
-    const scale = Math.min(
-      1,
-      1600 / Math.max(bitmap.width, bitmap.height)
-    );
-
-    let width = Math.max(1, Math.round(bitmap.width * scale));
-    let height = Math.max(1, Math.round(bitmap.height * scale));
-
-    const canvas = document.createElement('canvas');
+    // Match the stored image resolution and preserve the original aspect ratio.
+    const scale = Math.min(1, MAX_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const context = canvas.getContext('2d');
+    if (!context) throw new Error('Could not process the photo.');
 
-    if (!context) {
-      throw new Error('Could not process the photograph.');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    // Avoid inflating photos that are already compressed. Keep a quality floor
+    // for very small originals where matching their size would lose detail.
+    let smallest: Blob | undefined;
+    for (const quality of [0.9, 0.82, 0.76]) {
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob(resolve, 'image/jpeg', quality);
+      });
+      if (!blob?.size || blob.type !== 'image/jpeg' || blob.size > MAX_UPLOAD_BYTES) continue;
+      if (!smallest || blob.size < smallest.size) smallest = blob;
+      if (blob.size <= file.size) break;
     }
-
-    const qualities = [0.85, 0.75, 0.65, 0.55, 0.45];
-
-    for (let attempt = 0; attempt < 8; attempt++) {
-      canvas.width = width;
-      canvas.height = height;
-
-      context.fillStyle = '#ffffff';
-      context.fillRect(0, 0, width, height);
-      context.drawImage(bitmap, 0, 0, width, height);
-
-      for (const quality of qualities) {
-        const blob = await new Promise<Blob | null>((resolve) => {
-          canvas.toBlob(resolve, 'image/jpeg', quality);
-        });
-
-        if (blob && blob.size > 0 && blob.size <= MAX_FILE_BYTES) {
-          return new File(
-            [blob],
-            `donation-${Date.now()}.jpg`,
-            { type: 'image/jpeg' }
-          );
-        }
-      }
-
-      width = Math.max(1, Math.round(width * 0.8));
-      height = Math.max(1, Math.round(height * 0.8));
-    }
-
-    throw new Error(
-      'Could not compress this photo below 5 MB. Please choose another photo.'
-    );
+    if (!smallest) throw new Error('Could not compress the photo. Choose a different photo.');
+    return new File([smallest], 'donation.jpg', { type: smallest.type });
   } finally {
-    bitmap.close();
+    URL.revokeObjectURL(url);
+    canvas.width = canvas.height = 0;
   }
-}
-
-export function validateDonationPhoto(file: File): string | null {
-  if (!ALLOWED_TYPES.has(file.type)) {
-    return 'Upload a JPEG, PNG, or WebP photograph.';
-  }
-
-  if (file.size === 0) {
-    return 'Choose a photo that is not empty.';
-  }
-
-  if (file.size > MAX_FILE_BYTES) {
-    return 'Photograph must be 5 MB or smaller.';
-  }
-
-  return null;
 }
 
 export async function uploadToPresignedUrl(
