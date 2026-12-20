@@ -1,17 +1,17 @@
-import { useState } from 'react';
+import { usePortalPages } from '@/components/shared/portalNavigation';
 import { useQuery } from '@tanstack/react-query';
-import { Bell, CheckCheck } from 'lucide-react';
+import { CheckCheck } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { authProvider } from '@/lib/auth-provider';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { ActionError, EmptyState, PortalHero, QueryContent, usePortalReveal } from './OperationsParts';
+import { ActionError, EmptyState, PageTitle, QueryContent } from './OperationsParts';
 import { useStaffAction } from './operations-api';
 
 type Notification = { id: string; title: string; message: string; read: boolean; createdAt: string };
 
 export function NotificationsPage() {
-  const [pages, setPages] = useState<(string | undefined)[]>([undefined]);
+  const { pages, setPages } = usePortalPages();
   const token = pages[pages.length - 1];
   const query = useQuery({
     queryKey: ['operations', 'notifications', token],
@@ -22,20 +22,16 @@ export function NotificationsPage() {
       ),
   });
   const action = useStaffAction();
-  const revealRef = usePortalReveal([query.isSuccess, token]);
 
   return (
-    <div ref={revealRef} className="space-y-6">
-      <PortalHero
-        title="Notifications"
-        description="Operational updates for donation drops, batch assignments, stock request decisions, and deliveries."
-      />
+    <div className="space-y-6">
+      <PageTitle title="Notifications" />
       <ActionError error={action.error} />
       <QueryContent query={query}>
         {({ data: items, meta }) => (
           <>
             {items.length ? (
-              <ul className="portal-card divide-y divide-[#ebf2f3]" data-reveal>
+              <ul className="portal-card divide-y divide-[#ebf2f3]">
                 {items.map((item) => (
                   <li
                     key={item.id}
@@ -69,11 +65,7 @@ export function NotificationsPage() {
                 ))}
               </ul>
             ) : (
-              <EmptyState
-                icon={<Bell size={22} />}
-                title="All caught up"
-                description="Workflow notifications for your account appear here automatically."
-              />
+              <EmptyState title="No notifications" />
             )}
             {(pages.length > 1 || meta?.nextToken) && (
               <div className="flex items-center justify-between">

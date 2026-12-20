@@ -107,20 +107,9 @@ export function SignupPage() {
           </div>
           <h1 id="auth-title">Request sent for review.</h1>
           <p>
-            Your <strong>{ngo ? 'partner NGO' : 'student volunteer'}</strong> account request for{' '}
-            <span className="font-mono text-sm font-medium text-pine">{submittedEmail}</span> is now visible on the campus
-            administrator dashboard.
+            Once an administrator approves your account, sign in with <strong>{submittedEmail}</strong> and the
+            password you chose.
           </p>
-          <div className="auth-secure-note">
-            <Clock3 size={18} aria-hidden="true" />
-            <div>
-              <strong>What happens next</strong>
-              <p>
-                Once an administrator approves your request, sign in right away using your email and the password you just
-                created.
-              </p>
-            </div>
-          </div>
           <Link className="auth-primary" to={`/login?role=${role.toLowerCase()}`}>
             Go to sign in <ArrowRight size={18} aria-hidden="true" />
           </Link>
@@ -129,13 +118,8 @@ export function SignupPage() {
         <>
           <div className="auth-form-heading">
             <h1 id="auth-title">
-              Join the winter drive<span>.</span>
+              Request an account
             </h1>
-            <p>
-              {ngo
-                ? 'Register your organisation to request verified winter clothing and coordinate deliveries.'
-                : 'Sign up as a student volunteer to collect, inspect, and deliver campus donations.'}
-            </p>
           </div>
 
           <RoleSelector

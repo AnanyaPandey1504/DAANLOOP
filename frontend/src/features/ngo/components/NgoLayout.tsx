@@ -1,7 +1,6 @@
-import { Link, Outlet } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { Bell, Boxes, ClipboardList, LayoutDashboard, PlusCircle, Truck } from 'lucide-react';
 import { PortalShell, type SidebarNavGroup } from '@/components/shared/PortalShell';
-import { Button } from '@/components/ui/Button';
 
 const sidebarGroups: SidebarNavGroup[] = [
   {
@@ -30,18 +29,7 @@ const sidebarGroups: SidebarNavGroup[] = [
 
 export function NgoLayout() {
   return (
-    <PortalShell
-      section="NGO portal"
-      sidebarGroups={sidebarGroups}
-      signedIn
-      headerAction={
-        <Link to="/ngo/requests/new">
-          <Button variant="pine" size="sm">
-            <PlusCircle size={15} aria-hidden="true" /> New request
-          </Button>
-        </Link>
-      }
-    >
+    <PortalShell section="NGO portal" sidebarGroups={sidebarGroups} signedIn>
       <Outlet />
     </PortalShell>
   );

@@ -1,43 +1,17 @@
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { useGSAP } from '@gsap/react';
-import gsap from 'gsap';
 import { AlertCircle, Check, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { CLOTHING_CATEGORIES } from '@/lib/constants';
 import { label, type StockRow } from './operations-api';
 
-gsap.registerPlugin(useGSAP);
+export function categoryName(category: string) {
+  const key = category === 'WINTER_JACKETS' ? 'jackets' : category.toLowerCase();
+  return CLOTHING_CATEGORIES.find((item) => item.value === key)?.label ?? label(category);
+}
 
-/**
- * Subtle staggered GSAP cascade reveal for classic dashboard panels.
- * Animates exclusively transform (y) and opacity, and respects prefers-reduced-motion.
- */
-export function usePortalReveal(deps: readonly unknown[]) {
-  const ref = useRef<HTMLDivElement>(null);
-  useGSAP(
-    () => {
-      const mm = gsap.matchMedia();
-      mm.add('(prefers-reduced-motion: no-preference)', () => {
-        const targets = ref.current?.querySelectorAll('[data-reveal]');
-        if (!targets?.length) return;
-        gsap.fromTo(
-          targets,
-          { y: 12, opacity: 0 },
-          {
-            y: 0,
-            opacity: 1,
-            duration: 0.42,
-            stagger: 0.04,
-            ease: 'power3.out',
-            clearProps: 'transform,opacity',
-          },
-        );
-      });
-      return () => mm.revert();
-    },
-    { scope: ref, dependencies: [...deps] },
-  );
-  return ref;
+export function itemSummary(items: { category: string; quantity: number }[]) {
+  return items.map((item) => `${categoryName(item.category)} × ${item.quantity}`).join(', ');
 }
 
 export function QueryContent<T>({
@@ -51,21 +25,10 @@ export function QueryContent<T>({
 }) {
   if (query.isPending) {
     return (
-      <div role="status" aria-label="Loading workspace data" className="space-y-4">
-        <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="portal-skeleton h-28" />
-          ))}
-        </div>
-        <div className="grid gap-4 lg:grid-cols-12">
-          <div className="portal-skeleton h-56 lg:col-span-8" />
-          <div className="portal-skeleton h-56 lg:col-span-4" />
-        </div>
-        <div className="space-y-3">
-          {Array.from({ length: skeletonRows }).map((_, index) => (
-            <div key={index} className="portal-skeleton h-16" />
-          ))}
-        </div>
+      <div role="status" aria-label="Loading" className="space-y-3">
+        {Array.from({ length: skeletonRows }, (_, index) => (
+          <div key={index} className="portal-skeleton h-12" />
+        ))}
       </div>
     );
   }
@@ -100,105 +63,20 @@ export function ActionError({ error }: { error: Error | null }) {
   ) : null;
 }
 
-export function PageTitle({
-  title,
-  children,
-  actions,
-}: {
-  title: string;
-  accent?: string;
-  eyebrow?: string;
-  children?: ReactNode;
-  actions?: ReactNode;
-}) {
+export function PageTitle({ title, actions }: { title: string; actions?: ReactNode }) {
   return (
-    <header className="portal-workspace-head" data-reveal>
-      <div className="min-w-0 max-w-5xl">
-        <h1 className="portal-workspace-title">{title}</h1>
-        {children && <p className="portal-workspace-desc">{children}</p>}
-      </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    <header className="portal-workspace-head">
+      <h1 className="portal-workspace-title">{title}</h1>
+      {actions}
     </header>
   );
 }
 
-/**
- * Clean architectural v4 dashboard header (replaces legacy watermark hero cards).
- * Kept exported as PortalHero for clean compatibility across portal routes.
- */
-export function PortalHero({
-  title,
-  description,
-  actions,
-}: {
-  eyebrow?: string;
-  title: string;
-  accent?: string;
-  description: string;
-  glyph?: 'mittens' | 'family' | 'children' | 'cottage' | 'village' | 'scarf';
-  actions?: ReactNode;
-}) {
+export function KpiCard({ label, value, warning }: { label: string; value: number; warning?: boolean }) {
   return (
-    <header className="portal-workspace-head" data-reveal>
-      <div className="min-w-0 max-w-5xl">
-        <h1 className="portal-workspace-title">{title}</h1>
-        <p className="portal-workspace-desc">{description}</p>
-      </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-    </header>
-  );
-}
-
-export function KpiCard({
-  label: title,
-  value,
-  hint,
-  icon,
-  tone = 'default',
-  onClick,
-}: {
-  label: string;
-  value: number | string;
-  hint?: string;
-  icon?: ReactNode;
-  tone?: 'default' | 'warm' | 'verified';
-  onClick?: () => void;
-}) {
-  const inner = (
-    <>
-      <div className="flex items-center justify-between gap-2">
-        <span className="portal-kpi-label">{title}</span>
-        {icon && (
-          <span
-            className={
-              tone === 'warm'
-                ? 'text-[#92533d]'
-                : tone === 'verified'
-                  ? 'text-[#28584a]'
-                  : 'text-[#59716f]'
-            }
-          >
-            {icon}
-          </span>
-        )}
-      </div>
-      <div>
-        <p className="portal-kpi-value">{value}</p>
-        {hint && <p className="mt-1.5 text-xs text-[#59716f]">{hint}</p>}
-      </div>
-    </>
-  );
-
-  if (onClick) {
-    return (
-      <button type="button" onClick={onClick} className="portal-kpi" data-tone={tone} data-reveal>
-        {inner}
-      </button>
-    );
-  }
-  return (
-    <div className="portal-kpi" data-tone={tone} data-reveal>
-      {inner}
+    <div className="portal-kpi" data-tone={warning ? 'warm' : undefined}>
+      <span className="portal-kpi-label">{label}</span>
+      <p className="portal-kpi-value">{value}</p>
     </div>
   );
 }
@@ -234,27 +112,11 @@ export function StepTrack({
   );
 }
 
-export function EmptyState({
-  icon,
-  title,
-  description,
-  action,
-}: {
-  icon?: ReactNode;
-  title: string;
-  description: string;
-  action?: ReactNode;
-}) {
+export function EmptyState({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#c8d9dc] bg-[#f7fbfb] px-6 py-9 text-center">
-      {icon && (
-        <div className="mb-3 grid h-10 w-10 place-items-center rounded-lg border border-[#dce6e8] bg-white text-[#28584a]">
-          {icon}
-        </div>
-      )}
-      <h3 className="text-[15px] font-semibold text-[#214b43]">{title}</h3>
-      <p className="mt-1 max-w-md text-sm text-[#59716f]">{description}</p>
-      {action && <div className="mt-4">{action}</div>}
+    <div className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm text-[#59716f]">
+      <p>{title}</p>
+      {action}
     </div>
   );
 }
@@ -270,6 +132,9 @@ export function InventoryTable({
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-max text-left text-sm">
+        <caption className="pb-3 text-left font-semibold text-[#214b43]">
+          Total available: {rows.reduce((sum, row) => sum + row.available, 0)}
+        </caption>
         <thead className="border-y border-[#dce6e8] bg-[#f4f8f9] text-xs font-semibold text-[#59716f]">
           <tr>
             <th className="px-3.5 py-2.5" scope="col">Category</th>

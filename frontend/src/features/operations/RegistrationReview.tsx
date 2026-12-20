@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { useState } from 'react';
 import {
   Building2,
@@ -11,7 +12,6 @@ import {
   MapPin,
   Phone,
   ShieldCheck,
-  UserCheck,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -21,7 +21,8 @@ import { DROP_LOCATIONS } from '@/lib/constants';
 import { ActionError, EmptyState, QueryContent } from './OperationsParts';
 import { label, useStaffAction, useStaffQuery, type RegistrationRecord } from './operations-api';
 
-type Filter = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
+const filterKeys = ['PENDING', 'APPROVED', 'REJECTED', 'ALL'] as const;
+type Filter = typeof filterKeys[number];
 
 const locationLabel = (code?: string) => {
   if (!code || code === 'ANY') return 'Any campus drop point';
@@ -31,7 +32,16 @@ const locationLabel = (code?: string) => {
 
 export function RegistrationReview({ initialRows }: { initialRows?: RegistrationRecord[] }) {
   const requests = useStaffQuery<RegistrationRecord[]>('/admin/registration-requests');
-  const [filter, setFilter] = useState<Filter>('PENDING');
+  const [params, setParams] = useSearchParams();
+  const filter = filterKeys.find((key) => key === params.get('filter')) ?? 'PENDING';
+
+  function setFilter(next: Filter) {
+    if (filter === next) return;
+    const search = new URLSearchParams(params);
+    if (next === 'PENDING') search.delete('filter');
+    else search.set('filter', next);
+    setParams(search);
+  }
 
   const renderContent = (rows: RegistrationRecord[]) => {
     const pendingCount = rows.filter((r) => r.status === 'PENDING' || r.status === 'APPROVING').length;
@@ -54,14 +64,6 @@ export function RegistrationReview({ initialRows }: { initialRows?: Registration
     return (
       <div className="space-y-5">
         <div className="portal-card-head mb-0 pb-4">
-          <div>
-            <h2 id="registration-title" className="portal-card-title text-lg">
-              Account registration requests
-            </h2>
-            <p className="mt-0.5 text-sm text-[#59716f]">
-              Review volunteer and NGO applications and activate verified accounts.
-            </p>
-          </div>
           <div className="portal-segment" role="tablist" aria-label="Filter registration requests">
             {filters.map((item) => (
               <button
@@ -92,13 +94,7 @@ export function RegistrationReview({ initialRows }: { initialRows?: Registration
 
         {filtered.length === 0 ? (
           <EmptyState
-            icon={<UserCheck size={20} />}
             title={filter === 'PENDING' ? 'No pending account requests' : 'No matching applications'}
-            description={
-              filter === 'PENDING'
-                ? 'New volunteer and NGO sign-ups appear here immediately for review.'
-                : 'Select another filter above to view past decisions.'
-            }
           />
         ) : (
           <ul className="grid gap-4 lg:grid-cols-2">
@@ -112,7 +108,7 @@ export function RegistrationReview({ initialRows }: { initialRows?: Registration
   };
 
   return (
-    <section className="portal-card" aria-labelledby="registration-title" data-reveal>
+    <section className="portal-card" aria-label="Account requests">
       {initialRows && requests.isPending ? (
         renderContent(initialRows)
       ) : (
@@ -122,13 +118,7 @@ export function RegistrationReview({ initialRows }: { initialRows?: Registration
   );
 }
 
-export function RegistrationCard({
-  request,
-  compact = false,
-}: {
-  request: RegistrationRecord;
-  compact?: boolean;
-}) {
+function RegistrationCard({ request }: { request: RegistrationRecord }) {
   const action = useStaffAction();
   const [showLegacyPassword, setShowLegacyPassword] = useState(false);
   const [confirmReject, setConfirmReject] = useState(false);
@@ -230,7 +220,7 @@ export function RegistrationCard({
           )}
         </dl>
 
-        {!compact && request.message && (
+        {request.message && (
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[#3a5552]">
             {request.message}
           </p>
@@ -357,10 +347,6 @@ export function RegistrationCard({
       </div>
     </div>
   );
-
-  if (compact) {
-    return <li className="py-4 first:pt-0 last:pb-0">{content}</li>;
-  }
 
   return (
     <li className="rounded-xl border border-[#dce6e8] bg-white p-4 shadow-[0_1px_2px_rgba(33,75,67,0.03)]">

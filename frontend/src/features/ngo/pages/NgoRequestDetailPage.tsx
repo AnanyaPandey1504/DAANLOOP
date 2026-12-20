@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Truck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
-import { label } from '@/features/operations/operations-api';
+import { categoryName } from '@/features/operations/OperationsParts';
 import { NgoRequestStatusBadge } from '../components/NgoRequestStatusBadge';
 import { useCancelNgoRequest, useNgoRequestDetail } from '../hooks/useNgoRequests';
 
@@ -52,11 +51,10 @@ export function NgoRequestDetailPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <header className="portal-workspace-head">
         <div>
-          <p className="font-mono text-xs text-[#59716f]">Stock request</p>
-          <h1 className="portal-workspace-title mt-0.5 font-mono text-xl sm:text-2xl">{request.requestId}</h1>
+          <h1 className="portal-workspace-title">Stock request</h1>
+          <p className="mt-1 break-all font-mono text-xs text-[#59716f]">{request.requestId}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {request.urgent && <Badge tone="red">Urgent</Badge>}
           <NgoRequestStatusBadge status={request.status} />
           <Link to="/ngo/requests">
             <Button variant="secondary" size="sm">
@@ -107,7 +105,7 @@ export function NgoRequestDetailPage() {
           <ul className="divide-y divide-[#ebf2f3] rounded-lg border border-[#dce6e8]">
             {request.requestedItems.map((item) => (
               <li key={item.category} className="flex items-center justify-between px-4 py-3 text-sm">
-                <span className="font-medium capitalize text-[#214b43]">{label(item.category)}</span>
+                <span className="font-medium capitalize text-[#214b43]">{categoryName(item.category)}</span>
                 <span className="font-mono font-semibold tabular-nums text-[#214b43]">{item.quantity}</span>
               </li>
             ))}
@@ -120,7 +118,7 @@ export function NgoRequestDetailPage() {
             <ul className="divide-y divide-[#c6dfd6] rounded-lg border border-[#bcdcd2] bg-[#f1f8f5]">
               {request.approvedItems.map((item) => (
                 <li key={item.category} className="flex justify-between px-4 py-3 text-sm">
-                  <span className="font-medium capitalize text-[#214b43]">{label(item.category)}</span>
+                  <span className="font-medium capitalize text-[#214b43]">{categoryName(item.category)}</span>
                   <strong className="font-mono tabular-nums text-[#1e6b5b]">{item.quantity}</strong>
                 </li>
               ))}

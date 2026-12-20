@@ -45,20 +45,12 @@ export function QuickTrackCard({ standalone = false }: { standalone?: boolean })
   }
 
   return (
-    <div className="tracking-card rounded-3xl border border-frost bg-surface p-6 shadow-frost sm:p-9">
-      <WinterElement character="scarf" className="tracking-doodle" />
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="max-w-xl">
-          <Heading className="portal-title font-display text-pine">
-            Track your <em className="festive-word">donation</em>
-          </Heading>
-          <p className="text-base leading-relaxed text-pine-body">
-            Use your donation ID and private token to check the status of your drop.
-          </p>
-        </div>
-
-
-      </div>
+    <div className={standalone ? 'portal-panel' : 'tracking-card rounded-3xl border border-frost bg-surface p-6 shadow-frost sm:p-9'}>
+      {!standalone && <WinterElement character="scarf" className="tracking-doodle" />}
+      <Heading className="portal-title font-display text-pine">
+        Track your {standalone ? 'donation' : <em className="festive-word">donation</em>}
+      </Heading>
+      <p className="mt-2 text-pine-body">Enter both codes from your receipt.</p>
 
       <form onSubmit={handleSubmit} className="mt-7 grid gap-3.5 md:grid-cols-[1fr_1.45fr_auto]">
         <div>

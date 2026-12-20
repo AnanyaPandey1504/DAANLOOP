@@ -16,6 +16,7 @@ export interface StaffDonation {
 
 export interface Batch {
   id: string;
+  synthetic?: boolean;
   locationId: string;
   donationIds: string[];
   donations: { donationId: string; declaredItems: DonationItem[] }[];

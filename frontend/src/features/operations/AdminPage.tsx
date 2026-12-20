@@ -1,21 +1,17 @@
+import { usePortalTab } from '@/components/shared/portalNavigation';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Activity,
-  AlertTriangle,
   ArrowRight,
   BarChart3,
   Bell,
   Boxes,
   Building2,
-  CheckCircle2,
   ClipboardCheck,
   Gift,
   LayoutDashboard,
-  MapPin,
   Package,
   QrCode,
-  ShieldCheck,
   Truck,
   UserPlus,
   Users,
@@ -26,17 +22,17 @@ import { Badge } from '@/components/ui/Badge';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NgoRequestStatusBadge } from '@/features/ngo/components/NgoRequestStatusBadge';
 import type { NgoRequestRecord } from '@/features/ngo/types/ngo-request.types';
-import { RegistrationCard, RegistrationReview } from './RegistrationReview';
+import { RegistrationReview } from './RegistrationReview';
 import { DropPointQr } from './DropPointQr';
 import {
   ActionError,
+  itemSummary,
   EmptyState,
   InventoryTable,
   KpiCard,
-  PortalHero,
+  PageTitle,
   QueryContent,
   StepTrack,
-  usePortalReveal,
 } from './OperationsParts';
 import {
   label,
@@ -49,66 +45,16 @@ import {
   type StockRow,
 } from './operations-api';
 
-type AdminTab =
-  | 'Overview'
-  | 'Registrations'
-  | 'Requests'
-  | 'Donations'
-  | 'Collections'
-  | 'Inventory'
-  | 'Deliveries'
-  | 'Directory'
-  | 'Analytics'
-  | 'Activity';
-
-const tabTitles: Record<AdminTab, { title: string; desc: string }> = {
-  Overview: {
-    title: 'Operations command',
-    desc: 'Approve volunteer and NGO requests, allocate verified clothing, and monitor campus drop points.',
-  },
-  Registrations: {
-    title: 'Account registrations',
-    desc: 'Verify volunteer and partner NGO applications and activate their portal credentials.',
-  },
-  Requests: {
-    title: 'NGO stock requests',
-    desc: 'Approve or partially approve incoming requests with atomic location-level stock reservations.',
-  },
-  Donations: {
-    title: 'Submitted donations',
-    desc: 'Anonymous campus clothing drops across all three bins with zero donor identity stored.',
-  },
-  Collections: {
-    title: 'Collection batches',
-    desc: 'Assign student volunteers to open batches or cancel uncollected runs to release donations.',
-  },
-  Inventory: {
-    title: 'Campus inventory',
-    desc: 'Track verified garments across statuses and record audited location adjustments.',
-  },
-  Deliveries: {
-    title: 'Deliveries & dispatch',
-    desc: 'Follow approved shipments from volunteer assignment through NGO confirmation.',
-  },
-  Directory: {
-    title: 'People & drop points',
-    desc: 'Manage active volunteer and NGO accounts, print QR codes, and set storage notes.',
-  },
-  Analytics: {
-    title: 'Distribution analytics',
-    desc: 'Review inspection throughput, completed handovers, and current stock distribution.',
-  },
-  Activity: {
-    title: 'Audit log',
-    desc: 'Chronological ledger of account reviews, verifications, reservations, and stock changes.',
-  },
-};
+const adminTabs = [
+  'Overview', 'Registrations', 'Requests', 'Donations', 'Collections',
+  'Inventory', 'Deliveries', 'Directory', 'Analytics', 'Activity',
+] as const;
+type AdminTab = typeof adminTabs[number];
 
 export function AdminPage() {
   const dashboard = useStaffQuery<Dashboard>('/admin/dashboard');
   const registrationQuery = useStaffQuery<RegistrationRecord[]>('/admin/registration-requests');
-  const [tab, setTab] = useState<AdminTab>('Overview');
-  const revealRef = usePortalReveal([tab, dashboard.isSuccess]);
+  const { tab, setTab } = usePortalTab(adminTabs);
 
   const data = dashboard.data;
   const registrations = registrationQuery.data ?? data?.registrations ?? [];
@@ -121,7 +67,7 @@ export function AdminPage() {
 
   const sidebarGroups: SidebarNavGroup[] = [
     {
-      label: 'Command',
+      label: 'Review',
       items: [
         {
           key: 'Overview',
@@ -227,22 +173,11 @@ export function AdminPage() {
     },
   ];
 
-  const primaryAction =
-    pendingRegistrations.length > 0 && tab !== 'Registrations' ? (
-      <Button variant="warm" size="sm" onClick={() => setTab('Registrations')}>
-        <UserPlus size={15} aria-hidden="true" />
-        Review {pendingRegistrations.length} account {pendingRegistrations.length === 1 ? 'request' : 'requests'}
-      </Button>
-    ) : (
-      <Button variant="pine" size="sm" onClick={() => setTab('Requests')}>
-        <ClipboardCheck size={15} aria-hidden="true" />
-        Stock requests
-      </Button>
-    );
+  const title = sidebarGroups.flatMap((group) => group.items).find((item) => item.active)?.label ?? tab;
 
   return (
-    <PortalShell section="Admin portal" signedIn sidebarGroups={sidebarGroups} headerAction={primaryAction}>
-      <div ref={revealRef} className="space-y-6">
+    <PortalShell section="Admin portal" signedIn sidebarGroups={sidebarGroups}>
+      <div className="space-y-6">
         <QueryContent query={dashboard}>
           {(loaded) => {
             const urgentPendingRequests = pendingRequests.filter((r) => r.urgent);
@@ -254,392 +189,89 @@ export function AdminPage() {
             const pendingDonations = loaded.donations.filter((d) => d.status === 'PENDING_COLLECTION');
             const unassignedBatches = loaded.batches.filter((b) => b.status === 'CREATED' && !b.assigned);
             const unassignedDeliveries = loaded.deliveries.filter((d) => d.status === 'PENDING_ASSIGNMENT');
-            const totalAvailable = loaded.inventory.reduce((sum, row) => sum + row.available, 0);
-            const totalReserved = loaded.inventory.reduce((sum, row) => sum + row.reserved, 0);
-            const totalInTransit = loaded.inventory.reduce((sum, row) => sum + row.pickedUp + row.inTransit, 0);
             const totalDelivered = loaded.inventory.reduce((sum, row) => sum + row.delivered, 0);
             const totalMissing = loaded.inventory.reduce((sum, row) => sum + row.missing, 0);
-            const pipelineMax = Math.max(1, totalAvailable, totalReserved, totalInTransit, totalDelivered);
+            const queues: { tab: AdminTab; label: string; count: number; urgent?: number }[] = [
+              { tab: 'Registrations', label: 'Account requests', count: pendingRegistrations.length },
+              { tab: 'Requests', label: 'Stock requests', count: pendingRequests.length, urgent: urgentPendingRequests.length },
+              { tab: 'Requests', label: 'Approved requests without a delivery', count: approvedUnassignedRequests.length },
+              { tab: 'Donations', label: 'Donations awaiting pickup', count: pendingDonations.length },
+              { tab: 'Collections', label: 'Unassigned collections', count: unassignedBatches.length },
+              { tab: 'Deliveries', label: 'Unassigned deliveries', count: unassignedDeliveries.length },
+              { tab: 'Deliveries', label: 'Delivery discrepancies', count: discrepancyDeliveries.length },
+            ];
+            const work = queues.filter((item) => item.count > 0);
 
             return (
               <>
-                <PortalHero
-                  title={tabTitles[tab].title}
-                  description={tabTitles[tab].desc}
-                  actions={
-                    tab === 'Overview' ? (
-                      <>
-                        <Button variant="secondary" size="sm" onClick={() => setTab('Directory')}>
-                          <QrCode size={15} aria-hidden="true" /> Drop-point QRs
-                        </Button>
-                        <Button variant="pine" size="sm" onClick={() => setTab('Inventory')}>
-                          <Boxes size={15} aria-hidden="true" /> Adjust stock
-                        </Button>
-                      </>
-                    ) : (
-                      <Button variant="secondary" size="sm" onClick={() => setTab('Overview')}>
-                        <LayoutDashboard size={15} aria-hidden="true" /> Back to overview
-                      </Button>
-                    )
-                  }
-                />
-
-                {pendingRegistrations.length > 0 && tab === 'Overview' && (
-                  <div className="portal-alert-strip" role="region" aria-label="Pending account requests" data-reveal>
-                    <div className="flex items-start gap-3">
-                      <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#92533d] text-white">
-                        <UserPlus size={16} aria-hidden="true" />
-                      </span>
-                      <div>
-                        <p className="text-sm font-semibold text-[#6d3a28]">
-                          {pendingRegistrations.length}{' '}
-                          {pendingRegistrations.length === 1
-                            ? 'account request awaiting approval'
-                            : 'account requests awaiting approval'}
-                        </p>
-                        <p className="text-xs text-[#7f4935]">
-                          {pendingRegistrations
-                            .slice(0, 3)
-                            .map((r) => `${r.role === 'NGO' ? r.affiliation : r.name} (${r.role})`)
-                            .join(', ')}
-                          {pendingRegistrations.length > 3 ? ` and ${pendingRegistrations.length - 3} more` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <Button variant="warm" size="sm" onClick={() => setTab('Registrations')}>
-                      Open queue <ArrowRight size={14} aria-hidden="true" />
-                    </Button>
-                  </div>
-                )}
+                <PageTitle title={title} />
 
                 {tab === 'Overview' && (
-                  <>
-                    {/* 4-column balanced KPI ledger */}
-                    <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-                      <KpiCard
-                        label="Account requests"
-                        value={pendingRegistrations.length}
-                        hint={
-                          pendingRegistrations.length > 0
-                            ? `${pendingRegistrations.filter((r) => r.role === 'VOLUNTEER').length} volunteer, ${pendingRegistrations.filter((r) => r.role === 'NGO').length} NGO pending`
-                            : 'All applications reviewed'
-                        }
-                        icon={<UserPlus size={17} />}
-                        tone={pendingRegistrations.length > 0 ? 'warm' : 'default'}
-                        onClick={() => setTab('Registrations')}
-                      />
-                      <KpiCard
-                        label="Pending stock requests"
-                        value={pendingRequests.length}
-                        hint={
-                          urgentPendingRequests.length > 0
-                            ? `${urgentPendingRequests.length} marked urgent`
-                            : `${approvedUnassignedRequests.length} awaiting dispatch`
-                        }
-                        icon={<ClipboardCheck size={17} />}
-                        tone={pendingRequests.length > 0 ? 'warm' : 'default'}
-                        onClick={() => setTab('Requests')}
-                      />
-                      <KpiCard
-                        label="Verified stock ready"
-                        value={totalAvailable}
-                        hint={`${totalReserved} reserved, ${totalDelivered} delivered`}
-                        icon={<Boxes size={17} />}
-                        tone="verified"
-                        onClick={() => setTab('Inventory')}
-                      />
-                      <KpiCard
-                        label="Active deliveries"
-                        value={activeDeliveries.length}
-                        hint={
-                          discrepancyDeliveries.length > 0
-                            ? `${discrepancyDeliveries.length} discrepancy reported`
-                            : `${pendingDonations.length} drops waiting at bins`
-                        }
-                        icon={<Truck size={17} />}
-                        tone={discrepancyDeliveries.length > 0 ? 'warm' : 'default'}
-                        onClick={() => setTab('Deliveries')}
-                      />
-                    </div>
+                  <div className="grid items-start gap-5 xl:grid-cols-2">
+                    <section className="portal-card">
+                      <h2 className="portal-card-title mb-2">Needs attention</h2>
+                      {work.length === 0 && <EmptyState title="No pending work" />}
+                      {work.map((item) => (
+                        <button
+                          type="button"
+                          key={item.label}
+                          className="portal-list-row"
+                          onClick={() => setTab(item.tab)}
+                        >
+                          <span className="flex-1">{item.label}</span>
+                          {Boolean(item.urgent) && (
+                            <Badge tone="red">{item.urgent} urgent</Badge>
+                          )}
+                          <span className="font-semibold">{item.count}</span>
+                          <ArrowRight size={15} aria-hidden="true" />
+                        </button>
+                      ))}
+                    </section>
 
-                    {/* Gapless 12-column Bento Grid: 8+4, 7+5, 4+4+4 */}
-                    <div className="grid grid-flow-dense grid-cols-1 gap-5 lg:grid-cols-12">
-                      {/* Row 1: Account requests (8) + Stock pipeline (4) */}
-                      <section className="portal-card lg:col-span-8" data-reveal>
-                        <div className="portal-card-head">
-                          <h2 className="portal-card-title">Pending account requests</h2>
-                          <Button variant="ghost" size="sm" onClick={() => setTab('Registrations')}>
-                            All requests ({registrations.length}) <ArrowRight size={14} aria-hidden="true" />
-                          </Button>
-                        </div>
-                        {pendingRegistrations.length === 0 ? (
-                          <EmptyState
-                            icon={<UserPlus size={20} />}
-                            title="All applicants reviewed"
-                            description="New volunteer and partner NGO signup requests will show up right here for one-click activation."
-                            action={
-                              <Button variant="secondary" size="sm" onClick={() => setTab('Directory')}>
-                                Manage directory
-                              </Button>
-                            }
-                          />
-                        ) : (
-                          <ul className="divide-y divide-[#ebf2f3]">
-                            {pendingRegistrations.slice(0, 3).map((reg) => (
-                              <RegistrationCard key={reg.requestId} request={reg} compact />
-                            ))}
-                          </ul>
-                        )}
-                      </section>
-
-                      <section className="portal-card flex flex-col justify-between lg:col-span-4" data-reveal>
-                        <div>
-                          <div className="portal-card-head">
-                            <h2 className="portal-card-title">Clothing stock flow</h2>
-                            <Button variant="ghost" size="sm" onClick={() => setTab('Inventory')}>
-                              Manage <ArrowRight size={14} />
-                            </Button>
-                          </div>
-                          <div className="space-y-4">
-                            {[
-                              { name: 'Available for NGOs', count: totalAvailable, tone: 'default' },
-                              { name: 'Reserved for requests', count: totalReserved, tone: 'default' },
-                              { name: 'Picked up & in transit', count: totalInTransit, tone: 'warm' },
-                              { name: 'Delivered to NGOs', count: totalDelivered, tone: 'default' },
-                            ].map((stage) => (
-                              <div key={stage.name} className="space-y-1.5">
-                                <div className="flex items-center justify-between text-xs">
-                                  <span className="font-medium text-[#3f5956]">{stage.name}</span>
-                                  <span className="font-mono font-semibold tabular-nums text-[#214b43]">
-                                    {stage.count}
-                                  </span>
-                                </div>
-                                <div className="portal-meter-track">
-                                  <div
-                                    className="portal-meter-fill"
-                                    data-tone={stage.tone}
-                                    style={{ width: `${Math.round((stage.count / pipelineMax) * 100)}%` }}
-                                  />
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="mt-5 flex items-center justify-between border-t border-[#ebf2f3] pt-3 text-xs text-[#59716f]">
-                          <span>Missing reconciled</span>
-                          <span className={`font-mono font-semibold tabular-nums ${totalMissing > 0 ? 'text-[#8e2e2b]' : 'text-[#214b43]'}`}>
-                            {totalMissing}
-                          </span>
-                        </div>
-                      </section>
-
-                      {/* Row 2: NGO requests needing review (7) + Drop points ledger (5) */}
-                      <section className="portal-card lg:col-span-7" data-reveal>
-                        <div className="portal-card-head">
-                          <h2 className="portal-card-title">NGO stock requests needing review</h2>
-                          <Button variant="ghost" size="sm" onClick={() => setTab('Requests')}>
-                            View all ({loaded.requests.length}) <ArrowRight size={14} />
-                          </Button>
-                        </div>
-                        {pendingRequests.length === 0 && approvedUnassignedRequests.length === 0 ? (
-                          <EmptyState
-                            icon={<ClipboardCheck size={20} />}
-                            title="Stock request queue is clear"
-                            description="Incoming NGO clothing requests and approved requests ready for delivery appear here."
-                          />
-                        ) : (
-                          <ul className="divide-y divide-[#ebf2f3]">
-                            {[...pendingRequests, ...approvedUnassignedRequests].slice(0, 5).map((req) => {
-                              const ngoAccount = loaded.ngos.find((n) => n.id === req.ngoId);
-                              return (
-                                <li
-                                  key={req.requestId}
-                                  className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-                                >
-                                  <div className="min-w-0 space-y-0.5">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="font-semibold text-[#214b43]">
-                                        {ngoAccount?.name ?? req.ngoId}
-                                      </span>
-                                      {req.urgent && <Badge tone="red">Urgent</Badge>}
-                                      <NgoRequestStatusBadge status={req.status} />
-                                    </div>
-                                    <p className="text-sm text-[#496461]">
-                                      {req.requestedItems.map((i) => `${i.quantity} ${label(i.category)}`).join(', ')}
-                                    </p>
-                                    <p className="font-mono text-[11px] text-[#59716f]">
-                                      {req.requestId}
-                                    </p>
-                                  </div>
-                                  <Button variant="pine" size="sm" onClick={() => setTab('Requests')}>
-                                    {req.status === 'PENDING' ? 'Review' : 'Assign delivery'}
-                                  </Button>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
-                      </section>
-
-                      <section className="portal-card lg:col-span-5" data-reveal>
-                        <div className="portal-card-head">
-                          <h2 className="portal-card-title">Campus drop points</h2>
-                          <Button variant="ghost" size="sm" onClick={() => setTab('Directory')}>
-                            Manage QRs <ArrowRight size={14} />
-                          </Button>
-                        </div>
-                        <ul className="divide-y divide-[#ebf2f3]">
-                          {loaded.locations.map((loc) => {
-                            const waiting = pendingDonations.filter((d) => d.locationId === loc.locationId).length;
-                            const locStock = loaded.inventoryByLocation
-                              .filter((row) => row.locationId === loc.locationId)
+                    <section className="portal-card">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="portal-card-title">Drop points</h2>
+                        <Button variant="ghost" size="sm" onClick={() => setTab('Directory')}>Manage QRs</Button>
+                      </div>
+                      <table className="w-full text-left text-sm tabular-nums">
+                        <thead className="text-[#59716f]">
+                          <tr>
+                            <th scope="col" className="font-medium">Location</th>
+                            <th scope="col" className="pl-3 text-right font-medium">Waiting</th>
+                            <th scope="col" className="pl-3 text-right font-medium">In stock</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#ebf2f3]">
+                          {loaded.locations.map((point) => {
+                            const waiting = pendingDonations.filter((d) => d.locationId === point.locationId);
+                            const available = loaded.inventoryByLocation
+                              .filter((row) => row.locationId === point.locationId)
                               .reduce((sum, row) => sum + row.available, 0);
                             return (
-                              <li
-                                key={loc.locationId}
-                                className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-                              >
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
-                                    <MapPin size={14} className="shrink-0 text-[#28584a]" aria-hidden="true" />
-                                    <span className="truncate font-semibold text-[#214b43]">{loc.locationName}</span>
-                                    <Badge tone={loc.active ? 'teal' : 'neutral'}>
-                                      {loc.active ? 'Active' : 'Paused'}
-                                    </Badge>
-                                  </div>
-                                  <p className="mt-0.5 pl-5 font-mono text-[11px] text-[#59716f]">
-                                    {loc.locationId} · {waiting} waiting · {locStock} ready
-                                  </p>
-                                </div>
-                                <Button variant="secondary" size="sm" onClick={() => setTab('Directory')}>
-                                  QR
-                                </Button>
-                              </li>
+                              <tr key={point.locationId}>
+                                <th scope="row" className="py-4 pr-2 font-medium">
+                                  {point.locationName} {!point.active && <Badge tone="neutral">Paused</Badge>}
+                                </th>
+                                <td className="text-right">{waiting.length}</td>
+                                <td className="text-right">{available}</td>
+                              </tr>
                             );
                           })}
-                        </ul>
-                      </section>
-
-                      {/* Row 3: Gapless 4+4+4 footer triad */}
-                      <section className="portal-card flex flex-col justify-between lg:col-span-4" data-reveal>
-                        <div>
-                          <div className="portal-card-head">
-                            <h2 className="portal-card-title">Active network</h2>
-                            <Button variant="ghost" size="sm" onClick={() => setTab('Directory')}>
-                              Directory <ArrowRight size={14} />
-                            </Button>
-                          </div>
-                          <dl className="divide-y divide-[#ebf2f3] text-sm">
-                            <div className="flex items-center justify-between py-2.5 first:pt-0">
-                              <dt className="text-[#59716f]">Active volunteers</dt>
-                              <dd className="font-mono font-semibold tabular-nums text-[#214b43]">
-                                {loaded.volunteers.filter((v) => v.active).length} / {loaded.volunteers.length}
-                              </dd>
-                            </div>
-                            <div className="flex items-center justify-between py-2.5">
-                              <dt className="text-[#59716f]">Active partner NGOs</dt>
-                              <dd className="font-mono font-semibold tabular-nums text-[#214b43]">
-                                {loaded.ngos.filter((n) => n.active).length} / {loaded.ngos.length}
-                              </dd>
-                            </div>
-                            <div className="flex items-center justify-between py-2.5 last:pb-0">
-                              <dt className="text-[#59716f]">Submitted donations</dt>
-                              <dd className="font-mono font-semibold tabular-nums text-[#214b43]">
-                                {loaded.donations.length}
-                              </dd>
-                            </div>
-                          </dl>
-                        </div>
-                      </section>
-
-                      <section className="portal-card flex flex-col justify-between lg:col-span-4" data-reveal>
-                        <div>
-                          <div className="portal-card-head">
-                            <h2 className="portal-card-title">Dispatch health</h2>
-                            {discrepancyDeliveries.length > 0 ? (
-                              <Badge tone="red">Attention</Badge>
-                            ) : unassignedBatches.length > 0 || unassignedDeliveries.length > 0 ? (
-                              <Badge tone="amber">Action</Badge>
-                            ) : (
-                              <Badge tone="teal">Clear</Badge>
-                            )}
-                          </div>
-                          {unassignedBatches.length === 0 &&
-                          unassignedDeliveries.length === 0 &&
-                          discrepancyDeliveries.length === 0 ? (
-                            <div className="flex items-start gap-2.5 text-sm text-[#496461]">
-                              <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-[#1e6b5b]" aria-hidden="true" />
-                              <p>No unassigned collection batches, pending dispatch assignments, or delivery discrepancies.</p>
-                            </div>
-                          ) : (
-                            <ul className="space-y-2.5 text-sm">
-                              {unassignedBatches.length > 0 && (
-                                <li className="flex items-center justify-between gap-2">
-                                  <span className="text-[#496461]">Unassigned batches</span>
-                                  <Button variant="secondary" size="sm" onClick={() => setTab('Collections')}>
-                                    Assign ({unassignedBatches.length})
-                                  </Button>
-                                </li>
-                              )}
-                              {unassignedDeliveries.length > 0 && (
-                                <li className="flex items-center justify-between gap-2">
-                                  <span className="text-[#496461]">Unassigned deliveries</span>
-                                  <Button variant="secondary" size="sm" onClick={() => setTab('Deliveries')}>
-                                    Assign ({unassignedDeliveries.length})
-                                  </Button>
-                                </li>
-                              )}
-                              {discrepancyDeliveries.length > 0 && (
-                                <li className="flex items-center justify-between gap-2 text-[#8e2e2b]">
-                                  <span className="inline-flex items-center gap-1.5 font-medium">
-                                    <AlertTriangle size={14} /> Discrepancies
-                                  </span>
-                                  <Button variant="danger" size="sm" onClick={() => setTab('Deliveries')}>
-                                    Inspect ({discrepancyDeliveries.length})
-                                  </Button>
-                                </li>
-                              )}
-                            </ul>
-                          )}
-                        </div>
-                      </section>
-
-                      <section className="portal-card lg:col-span-4" data-reveal>
-                        <div className="portal-card-head">
-                          <h2 className="portal-card-title">Recent activity</h2>
-                          <Button variant="ghost" size="sm" onClick={() => setTab('Activity')}>
-                            Full log <ArrowRight size={14} />
-                          </Button>
-                        </div>
-                        {loaded.audits.length === 0 ? (
-                          <p className="text-sm text-[#59716f]">Operational events will appear here automatically.</p>
-                        ) : (
-                          <ol className="divide-y divide-[#ebf2f3] text-xs">
-                            {loaded.audits.slice(0, 4).map((event, index) => (
-                              <li key={event.auditId ?? event.at + index} className="py-2 first:pt-0 last:pb-0">
-                                <p className="font-semibold capitalize text-[#214b43]">{label(event.action)}</p>
-                                <p className="mt-0.5 truncate font-mono text-[11px] text-[#59716f]">
-                                  {event.role} · {new Date(event.at).toLocaleString()}
-                                </p>
-                              </li>
-                            ))}
-                          </ol>
-                        )}
-                      </section>
-                    </div>
-                  </>
+                        </tbody>
+                      </table>
+                      <Button variant="secondary" size="sm" onClick={() => setTab('Inventory')}>
+                        View inventory <ArrowRight size={14} />
+                      </Button>
+                    </section>
+                  </div>
                 )}
 
                 {tab === 'Registrations' && <RegistrationReview initialRows={registrations} />}
 
                 {tab === 'Requests' && (
-                  <section className="space-y-4" aria-label="Stock requests" data-reveal>
+                  <section className="space-y-4" aria-label="Stock requests">
                     {loaded.requests.length === 0 ? (
-                      <EmptyState
-                        icon={<ClipboardCheck size={22} />}
-                        title="No NGO stock requests yet"
-                        description="Once partner NGOs request verified inventory, their submissions appear here for approval."
-                      />
+                      <EmptyState title="No NGO stock requests yet" />
                     ) : (
                       [...loaded.requests]
                         .reverse()
@@ -658,20 +290,10 @@ export function AdminPage() {
                 )}
 
                 {tab === 'Donations' && (
-                  <section className="portal-card space-y-4" data-reveal>
-                    <div className="portal-card-head mb-0">
-                      <h2 className="portal-card-title text-lg">Submitted anonymous donations</h2>
-                      <Link to="/volunteer">
-                        <Button variant="secondary" size="sm">
-                          Volunteer collection desk <ArrowRight size={14} />
-                        </Button>
-                      </Link>
-                    </div>
+                  <section className="portal-card space-y-4">
                     {loaded.donations.length === 0 ? (
                       <EmptyState
-                        icon={<Gift size={22} />}
                         title="No donations submitted yet"
-                        description="Anonymous donations dropped via campus QR codes will appear here."
                         action={
                           <Button variant="secondary" size="sm" onClick={() => setTab('Directory')}>
                             View drop-point QRs
@@ -686,7 +308,7 @@ export function AdminPage() {
                               <p className="font-mono text-sm font-semibold text-[#214b43]">{row.donationId}</p>
                               <p className="mt-0.5 text-sm text-[#59716f]">
                                 <strong className="font-medium text-[#214b43]">{row.locationName}</strong> ·{' '}
-                                {row.declaredItems.map((item) => `${item.quantity} ${label(item.category)}`).join(', ')}
+                                {itemSummary(row.declaredItems)}
                               </p>
                             </div>
                             <StatusBadge status={row.status} />
@@ -698,13 +320,9 @@ export function AdminPage() {
                 )}
 
                 {tab === 'Collections' && (
-                  <section className="space-y-4" data-reveal>
+                  <section className="space-y-4">
                     {loaded.batches.length === 0 ? (
-                      <EmptyState
-                        icon={<Package size={22} />}
-                        title="No collection batches yet"
-                        description="Volunteers group pending drop-point donations into collection batches before pickup and inspection."
-                      />
+                      <EmptyState title="No collection batches yet" />
                     ) : (
                       <div className="grid gap-4 lg:grid-cols-2">
                         {loaded.batches.map((batch) => (
@@ -716,21 +334,13 @@ export function AdminPage() {
                 )}
 
                 {tab === 'Inventory' && (
-                  <section className="space-y-5" data-reveal>
+                  <section className="space-y-5">
                     <div className="portal-card space-y-5">
-                      <div className="portal-card-head mb-0">
-                        <div>
-                          <h2 className="portal-card-title text-lg">Verified stock ledger</h2>
-                          <p className="text-xs text-[#59716f]">
-                            Only physically inspected garments enter available stock.
-                          </p>
-                        </div>
-                      </div>
                       <InventoryTable rows={loaded.inventory} staff />
                       <StockAdjustment rows={loaded.inventory} locations={loaded.locations} />
                     </div>
                     <div className="portal-card space-y-4">
-                      <h2 className="portal-card-title text-lg">Stock by collection location</h2>
+                      <h2 className="portal-card-title text-lg">Stock by drop point</h2>
                       <div className="space-y-4">
                         {loaded.locations.map((location) => {
                           const rows = loaded.inventoryByLocation.filter(
@@ -763,12 +373,10 @@ export function AdminPage() {
                 )}
 
                 {tab === 'Deliveries' && (
-                  <section className="portal-card space-y-4" data-reveal>
+                  <section className="portal-card space-y-4">
                     {loaded.deliveries.length === 0 ? (
                       <EmptyState
-                        icon={<Truck size={22} />}
                         title="No deliveries created yet"
-                        description="Approve an NGO stock request and assign a volunteer to create a delivery run."
                         action={
                           <Button variant="secondary" size="sm" onClick={() => setTab('Requests')}>
                             Go to stock requests
@@ -778,16 +386,6 @@ export function AdminPage() {
                     ) : (
                       <ul className="divide-y divide-[#ebf2f3]">
                         {loaded.deliveries.map((row) => {
-                          const stepIndex =
-                            row.status === 'PENDING_ASSIGNMENT'
-                              ? 0
-                              : row.status === 'ASSIGNED'
-                                ? 1
-                                : row.status === 'PICKED_UP'
-                                  ? 2
-                                  : row.status === 'IN_TRANSIT'
-                                    ? 3
-                                    : 4;
                           const ngoAccount = loaded.ngos.find((account) => account.id === row.ngoId);
                           const volAccount = loaded.volunteers.find((account) => account.id === row.assignedVolunteerId);
                           return (
@@ -795,9 +393,11 @@ export function AdminPage() {
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                   <p className="font-semibold text-[#214b43]">{ngoAccount?.name ?? row.ngoId}</p>
-                                  <p className="break-all font-mono text-xs text-[#59716f]">
-                                    Request {row.requestId} · Delivery {row.id}
-                                  </p>
+                                  <details className="mt-1 break-all text-xs text-[#59716f]">
+                                    <summary className="cursor-pointer">Reference numbers</summary>
+                                    <p>Request {row.requestId}</p>
+                                    <p>Delivery {row.id}</p>
+                                  </details>
                                 </div>
                                 <Badge
                                   tone={
@@ -813,14 +413,8 @@ export function AdminPage() {
                                   {label(row.status)}
                                 </Badge>
                               </div>
-                              <StepTrack
-                                steps={['Created', 'Assigned', 'Picked up', 'In transit', row.status === 'DISCREPANCY' ? 'Discrepancy' : 'Delivered']}
-                                currentIndex={stepIndex}
-                                issueIndex={row.status === 'DISCREPANCY' ? 4 : undefined}
-                              />
                               <p className="text-sm text-[#3f5956]">
-                                <strong>Items:</strong>{' '}
-                                {row.items.map((item) => `${item.quantity} ${label(item.category)}`).join(', ')}
+                                {itemSummary(row.items)}
                               </p>
                               <p className="text-xs text-[#59716f]">
                                 Assigned volunteer: <strong className="text-[#214b43]">{volAccount?.name ?? 'Unassigned'}</strong>
@@ -842,7 +436,7 @@ export function AdminPage() {
                 )}
 
                 {tab === 'Directory' && (
-                  <section className="grid grid-flow-dense gap-5 lg:grid-cols-12" data-reveal>
+                  <section className="grid grid-flow-dense gap-5 lg:grid-cols-12">
                     <div className="portal-card lg:col-span-4">
                       <DirectoryList title="Volunteers" group="volunteers" items={loaded.volunteers} />
                     </div>
@@ -853,7 +447,6 @@ export function AdminPage() {
                       <div className="portal-card-head mb-0">
                         <div>
                           <h2 className="portal-card-title">Drop points & QRs</h2>
-                          <p className="text-xs text-[#59716f]">Print, rotate, or pause campus QR tags.</p>
                         </div>
                       </div>
                       <ul className="space-y-3.5 text-[#3f5956]">
@@ -866,8 +459,8 @@ export function AdminPage() {
                 )}
 
                 {tab === 'Analytics' && (
-                  <section className="space-y-5" data-reveal>
-                    <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                  <section className="space-y-5">
+                    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[#dce6e8] bg-[#dce6e8] xl:grid-cols-4">
                       <KpiCard
                         label="Inspected donations"
                         value={
@@ -875,19 +468,16 @@ export function AdminPage() {
                             ['VERIFIED', 'PARTIALLY_VERIFIED', 'REJECTED', 'COMPLETED'].includes(row.status),
                           ).length
                         }
-                        icon={<CheckCircle2 size={17} />}
                       />
                       <KpiCard
                         label="Completed deliveries"
                         value={loaded.deliveries.filter((row) => ['DELIVERED', 'DISCREPANCY'].includes(row.status)).length}
-                        icon={<Truck size={17} />}
                       />
-                      <KpiCard label="Items delivered" value={totalDelivered} tone="verified" icon={<Boxes size={17} />} />
+                      <KpiCard label="Items delivered" value={totalDelivered} />
                       <KpiCard
                         label="Items missing"
                         value={totalMissing}
-                        tone={totalMissing > 0 ? 'warm' : 'default'}
-                        icon={<AlertTriangle size={17} />}
+                        warning={totalMissing > 0}
                       />
                     </div>
                     <div className="portal-card space-y-4">
@@ -922,13 +512,9 @@ export function AdminPage() {
                 )}
 
                 {tab === 'Activity' && (
-                  <section className="portal-card" data-reveal>
+                  <section className="portal-card">
                     {loaded.audits.length === 0 ? (
-                      <EmptyState
-                        icon={<ShieldCheck size={22} />}
-                        title="No audit activity yet"
-                        description="Operational actions across all portals are logged here automatically."
-                      />
+                      <EmptyState title="No audit activity yet" />
                     ) : (
                       <ol className="divide-y divide-[#ebf2f3]">
                         {loaded.audits.map((event, index) => (
@@ -979,7 +565,7 @@ function DirectoryList({
         <span className="font-mono text-xs text-[#59716f]">{items.length}</span>
       </div>
       {items.length === 0 ? (
-        <p className="text-sm text-[#59716f]">No {group === 'ngos' ? 'partner NGOs' : 'volunteers'} provisioned yet.</p>
+        <p className="text-sm text-[#59716f]">No {group === 'ngos' ? 'partner NGOs' : 'volunteers'} yet.</p>
       ) : (
         <ul className="divide-y divide-[#ebf2f3]">
           {items.map(({ id, name, email, active }) => (
@@ -1293,9 +879,7 @@ function RequestReview({
         </form>
       ) : (
         <p className="text-sm font-medium text-[#3f5956]">
-          {(request.approvedItems ?? request.requestedItems)
-            .map((row) => `${row.quantity} ${label(row.category)}`)
-            .join(', ')}
+          {itemSummary(request.approvedItems ?? request.requestedItems)}
         </p>
       )}
 

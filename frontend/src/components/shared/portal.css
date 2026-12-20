@@ -1,8 +1,3 @@
-/* Blanket Run — v4 Classic Operational Portal System
- * Strictly aligned with the landing page's snow-ice, deep spruce, slate-spruce,
- * and muted terracotta palette. Sans-serif + tabular mono inside all dashboards.
- */
-
 .portal-shell {
   --p-canvas: #f4f8f9;
   --p-surface: #ffffff;
@@ -33,9 +28,6 @@
   display: flex;
   flex-direction: column;
   background-color: var(--p-canvas);
-  background-image:
-    radial-gradient(ellipse 68% 36% at 8% 0%, rgba(226, 238, 243, 0.72) 0%, transparent 65%),
-    radial-gradient(ellipse 52% 32% at 95% 2%, rgba(232, 242, 237, 0.62) 0%, transparent 65%);
   color: var(--p-ink-deep);
   font-family: 'Source Sans 3', system-ui, sans-serif;
 }
@@ -132,18 +124,13 @@
   padding: 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
   scrollbar-width: thin;
 }
 
-.portal-nav-group-label {
-  padding: 0 10px;
-  margin-bottom: 6px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--p-muted);
+.portal-sidebar-scroll > div + div {
+  border-top: 1px solid var(--p-line);
+  padding-top: 12px;
 }
 
 .portal-rail-item {
@@ -268,14 +255,14 @@
 
 @media (min-width: 1024px) {
   .portal-topbar {
-    padding: 0 28px;
+    display: none;
   }
 }
 
 .portal-main {
   flex: 1;
   width: 100%;
-  max-width: 1380px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 24px 20px 56px;
 }
@@ -308,15 +295,12 @@
   gap: 16px;
 }
 
-/* Architectural Workspace Header (No watermark glyphs, no centered hero) */
 .portal-workspace-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--p-line);
+  gap: 12px;
 }
 
 .portal-workspace-title {
@@ -327,26 +311,38 @@
   letter-spacing: -0.025em;
   color: var(--p-ink);
   max-width: 48ch;
+  overflow-wrap: anywhere;
 }
 
-.portal-workspace-desc {
-  margin-top: 6px;
-  max-width: 65ch;
-  font-size: 14.5px;
-  line-height: 1.55;
-  color: var(--p-muted);
-}
-
-/* v4 Hairline Cards & Bento Panels */
-.portal-card {
+.portal-card,
+.portal-panel {
   min-width: 0;
-  border-radius: 13px;
+  border-radius: 10px;
   border: 1px solid var(--p-line);
   background: var(--p-surface);
   padding: 20px;
-  box-shadow:
-    0 1px 2px rgba(33, 75, 67, 0.03),
-    0 8px 24px -18px rgba(33, 75, 67, 0.14);
+}
+
+.portal-list-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  color: var(--p-ink);
+  text-align: left;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.portal-list-row:hover {
+  background: var(--p-canvas);
+  color: var(--p-spruce-hover);
+}
+
+.portal-list-row + .portal-list-row {
+  border-top: 1px solid var(--p-mist);
 }
 
 .portal-card-head {
@@ -376,35 +372,11 @@
   padding: 14px;
 }
 
-/* v4 Hairline KPI Tile */
 .portal-kpi {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 18px 20px;
-  border-radius: 13px;
-  border: 1px solid var(--p-line);
+  display: grid;
+  gap: 10px;
+  padding: 16px;
   background: var(--p-surface);
-  text-align: left;
-  box-shadow: 0 1px 2px rgba(33, 75, 67, 0.03);
-  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
-}
-
-button.portal-kpi:hover {
-  border-color: var(--p-line-strong);
-  transform: translateY(-1px);
-  box-shadow: 0 10px 24px -18px rgba(33, 75, 67, 0.22);
-}
-
-.portal-kpi[data-tone='warm'] {
-  border-top: 2px solid var(--p-terracotta);
-}
-
-.portal-kpi[data-tone='verified'] {
-  border-top: 2px solid var(--p-spruce);
 }
 
 .portal-kpi-label {
@@ -425,20 +397,6 @@ button.portal-kpi:hover {
 
 .portal-kpi[data-tone='warm'] .portal-kpi-value {
   color: var(--p-terracotta);
-}
-
-/* Restrained Terracotta Priority Alert Strip */
-.portal-alert-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 14px 18px;
-  border-radius: 12px;
-  border: 1px solid var(--p-terracotta-line);
-  background: var(--p-terracotta-soft);
-  color: #6d3a28;
 }
 
 /* Progress Meter */
@@ -530,7 +488,7 @@ button.portal-kpi:hover {
 }
 
 .portal-footer-inner {
-  max-width: 1380px;
+  max-width: 1200px;
   margin: 0 auto;
   display: flex;
   flex-wrap: wrap;
@@ -600,15 +558,6 @@ button.portal-kpi:hover {
 }
 
 /* Backward-compatible field & error styles matching the new palette */
-.portal-panel {
-  min-width: 0;
-  border-radius: 13px;
-  border: 1px solid var(--p-line);
-  background: var(--p-surface);
-  padding: 20px;
-  box-shadow: 0 1px 2px rgba(33, 75, 67, 0.03);
-}
-
 .portal-title {
   font-family: 'Outfit', 'Source Sans 3', system-ui, sans-serif;
   font-size: clamp(1.6rem, 2.2vw, 2rem);

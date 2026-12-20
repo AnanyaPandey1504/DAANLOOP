@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowUpRight, Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { authProvider, isDemoAuthEnabled } from '@/lib/auth-provider';
 import { storeSession } from '@/lib/auth';
 import { cognitoConfigured, confirmPasswordReset, requestPasswordReset, respondToCognitoChallenge, signInWithPassword, type CognitoChallenge, type CognitoSignInResult } from '@/lib/cognito';
@@ -51,6 +51,10 @@ export function LoginPage() {
   const newPassword = challenge?.name === 'NEW_PASSWORD_REQUIRED' || resetStep === 'confirm';
   const needsCode = resetStep === 'confirm' || Boolean(challenge && challenge.name !== 'NEW_PASSWORD_REQUIRED');
   const ordinaryLogin = !challenge && !resetStep;
+  const session = authProvider.getSession();
+  if (session && (!window.location.search || session.role === choice.role)) {
+    return <Navigate to={'/' + session.role.toLowerCase()} replace />;
+  }
 
   function complete(result: CognitoSignInResult) {
     if ('challenge' in result) {
@@ -117,14 +121,14 @@ export function LoginPage() {
     }
   }
 
-  const heading = resetStep ? 'Reset your password' : newPassword ? 'Choose a new password' : challenge ? 'Verify your sign-in' : 'Welcome back';
-  const description = resetStep === 'request' ? 'We’ll send an email verification code to your registered address.' : resetStep === 'confirm' ? 'Enter the verification code and choose a new password.' : newPassword ? 'Set your own password to finish activating your account.' : challenge ? 'Enter the verification code to continue.' : `Sign in to your ${choice.label === 'Admin' ? 'campus administrator' : choice.label.toLowerCase()} workspace.`;
+  const heading = resetStep ? 'Reset your password' : newPassword ? 'Choose a new password' : challenge ? 'Verify your sign-in' : 'Team sign in';
+  const description = resetStep === 'request' ? 'We’ll send an email verification code to your registered address.' : resetStep === 'confirm' ? 'Enter the verification code and choose a new password.' : newPassword ? 'Set your own password to finish activating your account.' : challenge ? 'Enter the verification code to continue.' : '';
   const actionLabel = resetStep === 'request' ? 'Send verification code' : resetStep === 'confirm' ? 'Reset password' : challenge ? 'Complete sign-in' : `Sign in as ${choice.label}`;
 
   return <AuthLayout mode="login" role={choice.role}>
     <div className="auth-form-heading">
       <h1 id="auth-title">{heading}<span>.</span></h1>
-      <p>{description}</p>
+      {description && <p>{description}</p>}
     </div>
     {ordinaryLogin && <>
       <RoleSelector selected={choice.role} onSelect={(role) => { selectRole(role); setError(''); }} disabled={pending} />
@@ -140,7 +144,7 @@ export function LoginPage() {
       {!demo && ordinaryLogin && configured && <button type="button" className="auth-text-action" disabled={pending} onClick={() => { backToLogin(); setResetStep('request'); }}>Forgot password?</button>}
       {notice && <p className="auth-secure-note" role="status">{notice}</p>}
       {error && <p className="auth-error" role="alert">{error}</p>}
-      {!demo && !configured && <p className="auth-error" role="status">Sign-in is unavailable until Cognito is configured.</p>}
+      {!demo && !configured && <p className="auth-error" role="status">Team sign-in is currently unavailable.</p>}
       <button type="submit" className="auth-primary" disabled={pending || (!demo && !configured)}>{pending ? 'Please wait…' : actionLabel} <ArrowUpRight size={19} aria-hidden="true" /></button>
       {!ordinaryLogin && <button type="button" className="auth-demo" disabled={pending} onClick={backToLogin}>Back to sign in</button>}
       {resetStep === 'confirm' && <button type="button" className="auth-text-action" disabled={pending} onClick={() => { backToLogin(); setResetStep('request'); }}>Request another code</button>}

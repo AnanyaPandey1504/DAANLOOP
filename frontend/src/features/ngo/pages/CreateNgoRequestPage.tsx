@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { useStaffQuery, type StockRow } from '@/features/operations/operations-api';
-import { PortalHero, usePortalReveal } from '@/features/operations/OperationsParts';
+import { categoryName, PageTitle } from '@/features/operations/OperationsParts';
 import { Button } from '@/components/ui/Button';
 import { useCreateNgoRequest } from '../hooks/useNgoRequests';
 import { createNgoRequestSchema } from '../schemas/ngo-request.schema';
@@ -20,7 +20,6 @@ export function CreateNgoRequestPage() {
   const [params] = useSearchParams();
   const createMutation = useCreateNgoRequest();
   const inventory = useStaffQuery<Pick<StockRow, 'category' | 'available'>[]>('/ngos/inventory');
-  const revealRef = usePortalReveal([]);
   const available = new Map(
     inventory.data?.map((row) => [
       row.category === 'jackets' ? 'WINTER_JACKETS' : row.category.toUpperCase(),
@@ -72,17 +71,16 @@ export function CreateNgoRequestPage() {
 
     try {
       const created = await createMutation.mutateAsync(parsed.data);
-      navigate(`/ngo/requests/${created.requestId}`);
+      navigate(`/ngo/requests/${created.requestId}`, { replace: true });
     } catch {
       // Handled by createMutation.error
     }
   };
 
   return (
-    <div ref={revealRef} className="mx-auto max-w-3xl space-y-6">
-      <PortalHero
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageTitle
         title="Request winter clothing"
-        description="Select the verified garment categories and quantities your community needs. Campus administrators review and reserve stock atomically."
         actions={
           <Link to="/ngo/requests">
             <Button variant="secondary" size="sm">
@@ -92,7 +90,7 @@ export function CreateNgoRequestPage() {
         }
       />
 
-      <form onSubmit={handleSubmit} className="portal-card space-y-6" data-reveal>
+      <form onSubmit={handleSubmit} className="portal-card space-y-6">
         {(validationError || createMutation.isError) && (
           <div className="portal-error" role="alert">
             {validationError ??
@@ -105,8 +103,7 @@ export function CreateNgoRequestPage() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <label className="text-sm font-semibold text-[#214b43]">Requested clothing items</label>
-              <p className="text-xs text-[#59716f]">Live verified counts appear next to each category.</p>
+              <label className="text-sm font-semibold text-[#214b43]">Clothing items</label>
             </div>
             <Button
               type="button"
@@ -135,7 +132,7 @@ export function CreateNgoRequestPage() {
                     >
                       {CLOTHING_CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
-                          {cat.replace(/_/g, ' ')}
+                          {categoryName(cat)}
                           {available.has(cat) ? ` · ${available.get(cat)} available` : ''}
                         </option>
                       ))}
@@ -165,7 +162,7 @@ export function CreateNgoRequestPage() {
                   </div>
                   {exceedsStock && (
                     <p className="text-xs font-medium text-[#92533d]">
-                      Currently {avail} verified in stock. Partial approval may apply.
+                      Only {avail} available. You may receive fewer items.
                     </p>
                   )}
                 </div>
@@ -181,7 +178,7 @@ export function CreateNgoRequestPage() {
             onChange={(e) => setUrgent(e.target.checked)}
             className="h-4 w-4 accent-[#92533d]"
           />
-          <span>Mark as urgent distribution need</span>
+          <span>Urgent request</span>
         </label>
 
         <div>
@@ -194,7 +191,7 @@ export function CreateNgoRequestPage() {
             maxLength={500}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Distribution area, beneficiary count, or preferred timing..."
+            placeholder="Where and when will you distribute the items?"
             className="portal-field mt-1.5 bg-white"
           />
         </div>

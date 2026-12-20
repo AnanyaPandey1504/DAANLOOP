@@ -3,15 +3,9 @@
 .auth-home { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14px; color: #385d54; }
 .auth-home:hover, .auth-footer a:hover { color: #9d634c; }
 .auth-frame { width: min(calc(100% - 76px), 1254px); margin: auto; display: grid; grid-template-columns: 1fr 1fr; min-height: 660px; border: 1px solid #cbdde1; border-radius: 19px; box-shadow: 0 20px 70px #315e6a0d; overflow: hidden; }
-.auth-illustration { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 0; background: radial-gradient(ellipse at 50% 20%, #f9fcfd, #e1eef3 80%); }
+.auth-illustration { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; background: radial-gradient(ellipse at 50% 20%, #f9fcfd, #e1eef3 80%); }
 .auth-illustration .snowfall { inset: 0; z-index: 0; }
-.auth-scene-copy { position: relative; z-index: 2; text-align: center; padding: 45px 25px 0; }
-.auth-scene-copy .season-pill { font-size: 9px; }
-.auth-scene-copy h2 { font-size: clamp(36px, 4vw, 62px); line-height: 1.08; font-weight: 500; margin: 27px 0 20px; letter-spacing: -.045em; }
-.auth-scene-copy h2 .festive-word { display: inline-block; font-size: .79em; line-height: 1.22; text-shadow: 0 2px 0 #b1c9c0; }
-.auth-scene-copy p { color: #59716f; max-width: 330px; margin: 0 auto; font-size: 16px; line-height: 1.55; }
 .auth-campus-art { position: relative; width: 100%; height: auto; margin-top: 8px; mix-blend-mode: multiply; mask-image: linear-gradient(to bottom, transparent, #000 15%, #000 88%, transparent); }
-.auth-scene-caption { position: relative; z-index: 2; display: flex; align-items: center; gap: 7px; color: #456a5f; padding: 0 20px 24px; font-size: 12px; }
 .auth-form-panel { background: #fdfefe; display: flex; align-items: center; justify-content: center; padding: 36px clamp(24px, 4.5vw, 64px); min-width: 0; }
 .auth-form-inner { width: 100%; max-width: 470px; }
 .auth-form-heading { margin-bottom: 25px; }
@@ -62,8 +56,8 @@ textarea.auth-input { resize: vertical; min-height: 70px; }
 .auth-footer { font-size: 12px; color: #52736a; }
 .auth-footer > span { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: 1.2px; }
 .auth-footer a { text-decoration: underline; text-underline-offset: 3px; }
-@media (max-width: 1000px) { .auth-frame { grid-template-columns: .9fr 1.1fr; } .auth-form-panel { padding: 35px 30px; } .auth-scene-copy { padding: 38px 20px 0; } }
-@media (max-width: 720px) { .auth-page { min-height: 100svh; } .auth-header, .auth-footer { padding: 19px 21px; } .auth-frame { width: calc(100% - 28px); grid-template-columns: 1fr; min-height: auto; margin: 0 auto; border-radius: 15px; } .auth-illustration { min-height: 190px; max-height: 235px; justify-content: flex-start; } .auth-scene-copy { text-align: left; align-self: flex-start; padding: 24px 20px; width: min(75%, 320px); } .auth-scene-copy h2 { font-size: clamp(29px, 8vw, 37px); margin: 13px 0 0; } .auth-scene-copy p, .auth-scene-caption { display: none; } .auth-campus-art { position: absolute; right: -18%; bottom: -4%; max-width: 68%; margin: 0; z-index: 0; mask-image: linear-gradient(to right, transparent, #000 25%); } .auth-form-panel { padding: 29px 23px 34px; } .auth-form-heading { margin-bottom: 22px; } .auth-form-heading h1 { font-size: 36px; } .auth-footer { align-items: flex-start; flex-wrap: wrap; padding: 19px 21px 24px; } }
+@media (max-width: 1000px) { .auth-frame { grid-template-columns: .9fr 1.1fr; } .auth-form-panel { padding: 35px 30px; } }
+@media (max-width: 720px) { .auth-page { min-height: 100svh; } .auth-header, .auth-footer { padding: 19px 21px; } .auth-frame { width: calc(100% - 28px); grid-template-columns: 1fr; min-height: auto; margin: 0 auto; border-radius: 15px; } .auth-illustration { display: none; } .auth-form-panel { padding: 29px 23px 34px; } .auth-form-heading { margin-bottom: 22px; } .auth-form-heading h1 { font-size: 36px; } .auth-footer { align-items: flex-start; flex-wrap: wrap; padding: 19px 21px 24px; } }
 @media (max-width: 360px) { .auth-home { font-size: 12px; } .auth-header { gap: 5px; } .auth-form-panel { padding: 25px 16px; } .auth-role-option span { font-size: 12px; } }
 .auth-text-action { justify-self: end; color: #28584a; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; min-height: 32px; }
 .auth-text-action:hover { color: #173f34; }

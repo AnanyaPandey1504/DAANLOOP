@@ -1,15 +1,14 @@
+import { usePortalTab } from '@/components/shared/portalNavigation';
 import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Bell,
   Boxes,
   CheckCircle2,
-  ClipboardList,
   Eye,
   EyeOff,
   Gift,
   LayoutDashboard,
-  MapPin,
   PackageCheck,
   ShieldCheck,
   Truck,
@@ -17,19 +16,17 @@ import {
 import { PortalShell, type SidebarNavGroup } from '@/components/shared/PortalShell';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { StatusBadge } from '@/components/shared/StatusBadge';
 import { API_BASE_URL } from '@/lib/api-client';
 import { authProvider } from '@/lib/auth-provider';
 import { DROP_LOCATIONS } from '@/lib/constants';
 import {
   ActionError,
+  itemSummary,
   EmptyState,
   InventoryTable,
-  KpiCard,
-  PortalHero,
+  PageTitle,
   QueryContent,
   StepTrack,
-  usePortalReveal,
 } from './OperationsParts';
 import {
   label,
@@ -41,63 +38,40 @@ import {
   type StockRow,
 } from './operations-api';
 
-type VolunteerTab = 'Overview' | 'Bin Queue' | 'Batches' | 'Deliveries' | 'Inventory';
-
-const tabCopy: Record<VolunteerTab, { title: string; desc: string }> = {
-  Overview: {
-    title: 'Collection & dispatch',
-    desc: 'Check drop bins across campus, inspect collected garments, and complete assigned NGO deliveries.',
-  },
-  'Bin Queue': {
-    title: 'Campus bin queue',
-    desc: 'Select unassigned donations from a single drop point to group them into a collection batch.',
-  },
-  Batches: {
-    title: 'Collection batches',
-    desc: 'Claim open batches, confirm physical pickup, and record usable vs. damaged counts.',
-  },
-  Deliveries: {
-    title: 'Assigned delivery runs',
-    desc: 'Confirm pickup from campus storage and mark shipments in transit once dispatched.',
-  },
-  Inventory: {
-    title: 'Verified campus stock',
-    desc: 'Live garment inventory across drop points. Only inspected usable clothing enters available stock.',
-  },
-};
+const volunteerTabs = ['Overview', 'Bin Queue', 'Batches', 'Deliveries', 'Inventory'] as const;
 
 export function VolunteerPage() {
   const isAdmin = authProvider.getUserRole() === 'ADMIN';
-  const [tab, setTab] = useState<VolunteerTab>('Overview');
-  const [locationId, setLocationId] = useState<string>(DROP_LOCATIONS[0].locationId);
-  const [selection, setSelection] = useState<string[]>([]);
+  const { tab, setTab, params } = usePortalTab(volunteerTabs);
+  const locationId = DROP_LOCATIONS.find((point) => point.locationId === params.get('location'))?.locationId
+    ?? DROP_LOCATIONS[0].locationId;
+  const [selectedIds, setSelection] = useState<string[]>([]);
 
   const allPending = useStaffQuery<StaffDonation[]>('/volunteers/pending-donations');
   const tasks = useStaffQuery<{ batches: Batch[]; deliveries: Delivery[] }>('/volunteers/tasks');
-  const inventory = useStaffQuery<StockRow[]>('/inventory/summary');
+  const inventory = useStaffQuery<StockRow[]>('/inventory/summary', tab === 'Inventory');
   const create = useStaffAction();
-  const revealRef = usePortalReveal([tab, tasks.isSuccess]);
 
   const pendingDonations = allPending.data ?? [];
   const locationPending = pendingDonations.filter((d) => d.locationId === locationId);
+  const selection = selectedIds.filter((id) => locationPending.some((item) => item.donationId === id));
   const batches = tasks.data?.batches ?? [];
   const deliveries = tasks.data?.deliveries ?? [];
-  const stockRows = inventory.data ?? [];
 
   const collectedNeedVerify = batches.filter((b) => b.status === 'COLLECTED');
   const activeBatches = batches.filter((b) => b.status === 'CREATED' || b.status === 'COLLECTED');
   const activeDeliveries = deliveries.filter((d) => d.status === 'ASSIGNED' || d.status === 'PICKED_UP');
   const inTransitDeliveries = deliveries.filter((d) => d.status === 'IN_TRANSIT');
-  const totalAvailableStock = stockRows.reduce((sum, r) => sum + r.available, 0);
+  const openDeliveries = [...activeDeliveries, ...inTransitDeliveries];
 
   const selectedGarments = locationPending
     .filter((d) => selection.includes(d.donationId))
     .reduce((sum, d) => sum + d.declaredItems.reduce((acc, i) => acc + i.quantity, 0), 0);
 
   function openLocationQueue(targetLocationId: string) {
-    setLocationId(targetLocationId);
+    if (tab === 'Bin Queue' && locationId === targetLocationId) return;
     setSelection([]);
-    setTab('Bin Queue');
+    setTab('Bin Queue', { location: targetLocationId });
   }
 
   const sidebarGroups: SidebarNavGroup[] = [
@@ -138,7 +112,7 @@ export function VolunteerPage() {
           key: 'Deliveries',
           label: 'Delivery runs',
           icon: <Truck size={16} strokeWidth={1.7} />,
-          count: activeDeliveries.length + inTransitDeliveries.length,
+          count: openDeliveries.length,
           alert: activeDeliveries.length > 0,
           active: tab === 'Deliveries',
           onClick: () => setTab('Deliveries'),
@@ -161,7 +135,7 @@ export function VolunteerPage() {
           ? [
               {
                 key: 'admin-command',
-                label: 'Admin command',
+                label: 'Admin portal',
                 icon: <ShieldCheck size={16} strokeWidth={1.7} />,
                 to: '/admin',
               },
@@ -171,229 +145,84 @@ export function VolunteerPage() {
     },
   ];
 
-  const primaryAction =
-    collectedNeedVerify.length > 0 ? (
-      <Button variant="warm" size="sm" onClick={() => setTab('Batches')}>
-        <ClipboardList size={15} aria-hidden="true" />
-        Verify {collectedNeedVerify.length} {collectedNeedVerify.length === 1 ? 'batch' : 'batches'}
-      </Button>
-    ) : (
-      <Button variant="pine" size="sm" onClick={() => setTab('Bin Queue')}>
-        <Gift size={15} aria-hidden="true" />
-        Collect from bins
-      </Button>
-    );
+  const title = sidebarGroups.flatMap((group) => group.items).find((item) => item.active)?.label ?? tab;
 
   return (
-    <PortalShell section="Volunteer portal" signedIn sidebarGroups={sidebarGroups} headerAction={primaryAction}>
-      <div ref={revealRef} className="space-y-6">
-        <PortalHero
-          title={tabCopy[tab].title}
-          description={tabCopy[tab].desc}
-          actions={
-            tab === 'Overview' ? (
-              <Button variant="secondary" size="sm" onClick={() => setTab('Inventory')}>
-                <Boxes size={15} aria-hidden="true" /> Verified stock
-              </Button>
-            ) : (
-              <Button variant="secondary" size="sm" onClick={() => setTab('Overview')}>
-                <LayoutDashboard size={15} aria-hidden="true" /> Back to overview
-              </Button>
-            )
-          }
-        />
-
-        {(collectedNeedVerify.length > 0 || activeDeliveries.length > 0) && tab === 'Overview' && (
-          <div className="portal-alert-strip" data-reveal>
-            <div className="flex items-start gap-3">
-              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#92533d] text-white">
-                {collectedNeedVerify.length > 0 ? <PackageCheck size={16} /> : <Truck size={16} />}
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-[#6d3a28]">
-                  {collectedNeedVerify.length > 0
-                    ? `${collectedNeedVerify.length} collected ${collectedNeedVerify.length === 1 ? 'batch needs' : 'batches need'} physical inspection`
-                    : `${activeDeliveries.length} assigned ${activeDeliveries.length === 1 ? 'delivery needs' : 'deliveries need'} pickup or dispatch`}
-                </p>
-                <p className="text-xs text-[#7f4935]">
-                  {collectedNeedVerify.length > 0
-                    ? 'Record usable and rejected garment counts to release verified stock to NGOs.'
-                    : 'Confirm storage pickup and mark shipments in transit once you depart.'}
-                </p>
-              </div>
-            </div>
-            <Button
-              variant="warm"
-              size="sm"
-              onClick={() => setTab(collectedNeedVerify.length > 0 ? 'Batches' : 'Deliveries')}
-            >
-              {collectedNeedVerify.length > 0 ? 'Inspect now' : 'Open delivery run'} <ArrowRight size={14} />
-            </Button>
-          </div>
-        )}
+    <PortalShell section="Volunteer portal" signedIn sidebarGroups={sidebarGroups}>
+      <div className="space-y-6">
+        <PageTitle title={title} />
 
         {tab === 'Overview' && (
           <>
-            {/* Balanced 4-up KPI Ledger */}
-            <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-              <KpiCard
-                label="Waiting at bins"
-                value={allPending.isPending ? '—' : pendingDonations.length}
-                hint="Unassigned campus drops"
-                icon={<Gift size={17} />}
-                tone={pendingDonations.length > 0 ? 'warm' : 'default'}
-                onClick={() => setTab('Bin Queue')}
-              />
-              <KpiCard
-                label="Active batches"
-                value={tasks.isPending ? '—' : activeBatches.length}
-                hint={
-                  collectedNeedVerify.length > 0
-                    ? `${collectedNeedVerify.length} awaiting inspection`
-                    : `${batches.filter((b) => b.status === 'VERIFIED').length} verified total`
-                }
-                icon={<PackageCheck size={17} />}
-                tone={collectedNeedVerify.length > 0 ? 'warm' : 'default'}
-                onClick={() => setTab('Batches')}
-              />
-              <KpiCard
-                label="Delivery runs"
-                value={tasks.isPending ? '—' : activeDeliveries.length + inTransitDeliveries.length}
-                hint={
-                  activeDeliveries.length > 0
-                    ? `${activeDeliveries.length} ready for pickup`
-                    : `${inTransitDeliveries.length} in transit`
-                }
-                icon={<Truck size={17} />}
-                tone={activeDeliveries.length > 0 ? 'warm' : 'default'}
-                onClick={() => setTab('Deliveries')}
-              />
-              <KpiCard
-                label="Verified stock ready"
-                value={inventory.isPending ? '—' : totalAvailableStock}
-                hint="Usable garments on campus"
-                icon={<Boxes size={17} />}
-                tone="verified"
-                onClick={() => setTab('Inventory')}
-              />
-            </div>
-
-            {/* Unified 3-column Drop-Point Ledger Bar (no 3 floating identical cards) */}
-            <section className="portal-card overflow-hidden p-0" data-reveal>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dce6e8] px-5 py-3.5">
-                <h2 className="portal-card-title">Campus drop-point bins</h2>
-                <Button variant="ghost" size="sm" onClick={() => setTab('Bin Queue')}>
-                  Open bin queue <ArrowRight size={14} />
-                </Button>
-              </div>
-              <div className="grid divide-y divide-[#dce6e8] md:grid-cols-3 md:divide-x md:divide-y-0">
-                {DROP_LOCATIONS.map((point) => {
-                  const drops = pendingDonations.filter((d) => d.locationId === point.locationId);
-                  const garmentCount = drops.reduce(
-                    (sum, d) => sum + d.declaredItems.reduce((acc, item) => acc + item.quantity, 0),
-                    0,
-                  );
-                  return (
-                    <div key={point.locationId} className="flex flex-col justify-between gap-4 p-5">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-medium text-[#59716f]">{point.locationId}</span>
-                          <Badge tone={drops.length > 0 ? 'amber' : 'neutral'}>
-                            {drops.length} waiting
-                          </Badge>
-                        </div>
-                        <h3 className="text-base font-semibold text-[#214b43]">{point.locationName}</h3>
-                        <p className="flex items-center gap-1.5 text-xs text-[#59716f]">
-                          <MapPin size={13} className="shrink-0" aria-hidden="true" />
-                          {point.landmark}
-                        </p>
-                        {garmentCount > 0 && (
-                          <p className="text-xs font-medium text-[#28584a]">
-                            ~{garmentCount} declared garments ready
-                          </p>
-                        )}
-                      </div>
-                      <Button
-                        variant={drops.length > 0 ? 'pine' : 'secondary'}
-                        size="sm"
-                        className="w-full"
-                        onClick={() => openLocationQueue(point.locationId)}
-                      >
-                        {drops.length > 0 ? 'Batch from this bin' : 'Inspect queue'}
-                        <ArrowRight size={14} aria-hidden="true" />
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
+            <section className="portal-card">
+              <h2 className="portal-card-title mb-2">Drop points</h2>
+              <QueryContent query={allPending}>
+                {(donations) => (
+                  <div>
+                    {DROP_LOCATIONS.map((point) => {
+                      const count = donations.filter((d) => d.locationId === point.locationId).length;
+                      return (
+                        <button
+                          key={point.locationId}
+                          type="button"
+                          className="portal-list-row"
+                          onClick={() => openLocationQueue(point.locationId)}
+                        >
+                          <span className="flex-1">
+                            {point.locationName}
+                            <span className="block text-sm font-normal text-[#59716f]">{point.landmark}</span>
+                          </span>
+                          <span className={count ? 'text-sm font-semibold' : 'text-sm text-[#59716f]'}>
+                            {count} waiting
+                          </span>
+                          <ArrowRight size={15} aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </QueryContent>
             </section>
 
-            {/* Gapless 12-column Bento Split: 7 + 5 */}
             <QueryContent query={tasks}>
-              {({ batches: taskBatches, deliveries: taskDeliveries }) => {
-                const openBatches = taskBatches.filter((b) => b.status === 'CREATED' || b.status === 'COLLECTED');
-                const openDeliveries = taskDeliveries.filter((d) =>
-                  ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(d.status),
-                );
-                return (
-                  <div className="grid grid-flow-dense grid-cols-1 gap-5 lg:grid-cols-12">
-                    <section className="portal-card lg:col-span-7" data-reveal>
-                      <div className="portal-card-head">
-                        <h2 className="portal-card-title">Active collection batches</h2>
-                        <Button variant="ghost" size="sm" onClick={() => setTab('Batches')}>
-                          All ({taskBatches.length}) <ArrowRight size={14} />
-                        </Button>
-                      </div>
-                      {openBatches.length === 0 ? (
-                        <EmptyState
-                          icon={<PackageCheck size={20} />}
-                          title="No active collection batches"
-                          description="Select donations at any campus drop point to create your next batch."
-                          action={
-                            <Button variant="pine" size="sm" onClick={() => setTab('Bin Queue')}>
-                              Open bin queue
-                            </Button>
-                          }
-                        />
-                      ) : (
-                        <div className="space-y-4">
-                          {openBatches.slice(0, 3).map((batch) => (
-                            <BatchCard key={batch.id} batch={batch} nested />
-                          ))}
-                        </div>
-                      )}
-                    </section>
-
-                    <section className="portal-card lg:col-span-5" data-reveal>
-                      <div className="portal-card-head">
-                        <h2 className="portal-card-title">Assigned delivery runs</h2>
-                        <Button variant="ghost" size="sm" onClick={() => setTab('Deliveries')}>
-                          All ({taskDeliveries.length}) <ArrowRight size={14} />
-                        </Button>
-                      </div>
-                      {openDeliveries.length === 0 ? (
-                        <EmptyState
-                          icon={<Truck size={20} />}
-                          title="No active deliveries assigned"
-                          description="When an admin assigns an NGO shipment to you, pickup locations and dispatch actions appear here."
-                        />
-                      ) : (
-                        <div className="space-y-4">
-                          {openDeliveries.slice(0, 3).map((delivery) => (
-                            <DeliveryTask key={delivery.id} delivery={delivery} nested />
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  </div>
-                );
-              }}
+              {() => (
+                <div className="grid items-start gap-5 xl:grid-cols-2">
+                  <section className="portal-card">
+                    <div className="portal-card-head">
+                      <h2 className="portal-card-title">Active collections</h2>
+                      <Button variant="ghost" size="sm" onClick={() => setTab('Batches')}>
+                        All batches <ArrowRight size={14} />
+                      </Button>
+                    </div>
+                    {activeBatches.length === 0 && <EmptyState title="No active collections" />}
+                    <div className="space-y-4">
+                      {activeBatches.slice(0, 3).map((batch) => (
+                        <BatchCard key={batch.id} batch={batch} nested />
+                      ))}
+                    </div>
+                  </section>
+                  <section className="portal-card">
+                    <div className="portal-card-head">
+                      <h2 className="portal-card-title">Assigned deliveries</h2>
+                      <Button variant="ghost" size="sm" onClick={() => setTab('Deliveries')}>
+                        All deliveries <ArrowRight size={14} />
+                      </Button>
+                    </div>
+                    {openDeliveries.length === 0 && <EmptyState title="No deliveries assigned" />}
+                    <div className="space-y-4">
+                      {openDeliveries.slice(0, 3).map((delivery) => (
+                        <DeliveryTask key={delivery.id} delivery={delivery} nested />
+                      ))}
+                    </div>
+                  </section>
+                </div>
+              )}
             </QueryContent>
           </>
         )}
 
         {tab === 'Bin Queue' && (
-          <section className="portal-card space-y-5" data-reveal>
+          <section className="portal-card space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="portal-segment" role="tablist" aria-label="Select campus drop point">
                 {DROP_LOCATIONS.map((location) => {
@@ -405,10 +234,7 @@ export function VolunteerPage() {
                       role="tab"
                       aria-selected={location.locationId === locationId}
                       data-active={location.locationId === locationId}
-                      onClick={() => {
-                        setLocationId(location.locationId);
-                        setSelection([]);
-                      }}
+                      onClick={() => openLocationQueue(location.locationId)}
                       className="portal-segment-btn"
                     >
                       <span>{location.locationName}</span>
@@ -450,9 +276,7 @@ export function VolunteerPage() {
               {() =>
                 locationPending.length === 0 ? (
                   <EmptyState
-                    icon={<CheckCircle2 size={20} />}
-                    title="This drop bin is clear"
-                    description="No unassigned donations are waiting here right now."
+                    title="No donations waiting here"
                     action={
                       <Button variant="secondary" size="sm" onClick={() => setTab('Batches')}>
                         View batches
@@ -488,7 +312,7 @@ export function VolunteerPage() {
                                 {donation.donationId}
                               </span>
                               <span className="mt-0.5 block text-sm text-[#496461]">
-                                {donation.declaredItems.map((item) => `${item.quantity} ${label(item.category)}`).join(', ')}
+                                {itemSummary(donation.declaredItems)}
                               </span>
                             </span>
                           </label>
@@ -545,12 +369,10 @@ export function VolunteerPage() {
         {tab === 'Batches' && (
           <QueryContent query={tasks}>
             {({ batches: taskBatches }) => (
-              <section className="space-y-4" data-reveal>
+              <section className="space-y-4">
                 {taskBatches.length === 0 ? (
                   <EmptyState
-                    icon={<PackageCheck size={22} />}
                     title="No collection batches yet"
-                    description="Create a collection batch from the campus bin queue."
                     action={
                       <Button variant="pine" size="sm" onClick={() => setTab('Bin Queue')}>
                         Open bin queue
@@ -568,13 +390,9 @@ export function VolunteerPage() {
         {tab === 'Deliveries' && (
           <QueryContent query={tasks}>
             {({ deliveries: taskDeliveries }) => (
-              <section data-reveal>
+              <section>
                 {taskDeliveries.length === 0 ? (
-                  <EmptyState
-                    icon={<Truck size={22} />}
-                    title="No delivery runs assigned"
-                    description="Approved NGO shipments assigned to you appear here."
-                  />
+                  <EmptyState title="No delivery runs assigned" />
                 ) : (
                   <div className="grid gap-5 lg:grid-cols-2">
                     {taskDeliveries.map((delivery) => (
@@ -588,7 +406,7 @@ export function VolunteerPage() {
         )}
 
         {tab === 'Inventory' && (
-          <section className="portal-card" data-reveal>
+          <section className="portal-card">
             <QueryContent query={inventory}>{(rows) => <InventoryTable rows={rows} staff />}</QueryContent>
           </section>
         )}
@@ -668,7 +486,7 @@ function Photo({ donationId }: { donationId: string }) {
         <img
           className="max-h-60 max-w-full rounded-lg border border-[#dce6e8]"
           src={source}
-          alt="Sanitized clothing donation photo"
+          alt="Donation photo"
         />
       )}
     </div>
@@ -700,13 +518,13 @@ function BatchCard({ batch, nested = false }: { batch: Batch; nested?: boolean }
         </Badge>
       </div>
 
-      {batch.status !== 'CANCELLED' && (
+      {!nested && batch.status !== 'CANCELLED' && (
         <StepTrack steps={['Created', 'Assigned', 'Collected', 'Verified']} currentIndex={stepIndex} />
       )}
 
       <details className="rounded-lg border border-[#dce6e8] bg-[#f4f8f9] px-3.5 py-2.5">
         <summary className="cursor-pointer text-sm font-semibold text-[#214b43]">
-          Donations & photos ({batch.donations.length})
+          {batch.synthetic ? 'Sample donations' : 'Donations & photos'} ({batch.donations.length})
         </summary>
         <ul className="mt-2 divide-y divide-[#dce6e8]">
           {batch.donations.map((donation) => (
@@ -714,14 +532,14 @@ function BatchCard({ batch, nested = false }: { batch: Batch; nested?: boolean }
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-mono text-xs font-semibold text-[#214b43]">{donation.donationId}</p>
                 <p className="text-sm text-[#3f5956]">
-                  {donation.declaredItems.map((row) => `${row.quantity} ${label(row.category)}`).join(', ')}
+                  {itemSummary(donation.declaredItems)}
                 </p>
               </div>
-              {batch.assigned || isAdmin ? (
+              {!batch.synthetic && (batch.assigned || isAdmin ? (
                 <Photo donationId={donation.donationId} />
               ) : (
                 <p className="text-xs text-[#59716f]">Claim this batch first to view photos.</p>
-              )}
+              ))}
             </li>
           ))}
         </ul>
@@ -808,7 +626,6 @@ function BatchCard({ batch, nested = false }: { batch: Batch; nested?: boolean }
         </form>
       )}
 
-      {batch.status === 'VERIFIED' && <StatusBadge status="VERIFIED" />}
       <ActionError error={action.error} />
     </article>
   );
@@ -836,21 +653,13 @@ function DeliveryTask({ delivery, nested = false }: { delivery: Delivery; nested
       }
     >
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[15px] font-semibold capitalize text-[#214b43]">{label(delivery.status)}</h3>
-          <Badge tone={delivery.status === 'DELIVERED' ? 'teal' : delivery.status === 'DISCREPANCY' ? 'red' : 'amber'}>
-            {label(delivery.status)}
-          </Badge>
-        </div>
-        <p className="break-all font-mono text-xs text-[#59716f]">Request {delivery.requestId}</p>
+        <h3 className="text-[15px] font-semibold text-[#214b43]">{itemSummary(delivery.items)}</h3>
+        {!nested && <p className="break-all font-mono text-xs text-[#59716f]">Request {delivery.requestId}</p>}
         <StepTrack
           steps={['Assigned', 'Picked up', 'In transit', delivery.status === 'DISCREPANCY' ? 'Discrepancy' : 'Delivered']}
           currentIndex={stepIndex}
           issueIndex={delivery.status === 'DISCREPANCY' ? 3 : undefined}
         />
-        <p className="text-sm font-medium text-[#214b43]">
-          {delivery.items.map((row) => `${row.quantity} ${label(row.category)}`).join(', ')}
-        </p>
         {delivery.reservedAllocations?.length > 0 && (
           <ul className="space-y-1 border-t border-[#ebf2f3] pt-2 text-xs text-[#496461]">
             {delivery.reservedAllocations.map((row) => {
@@ -859,7 +668,7 @@ function DeliveryTask({ delivery, nested = false }: { delivery: Delivery; nested
                 <li key={row.locationId + row.category} className="flex items-center justify-between gap-2">
                   <span>{loc?.locationName ?? row.locationId}</span>
                   <span className="font-mono font-semibold text-[#214b43]">
-                    {row.quantity} {label(row.category === 'WINTER_JACKETS' ? 'jackets' : row.category)}
+                    {itemSummary([row])}
                   </span>
                 </li>
               );

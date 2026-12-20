@@ -67,13 +67,13 @@ function DonationForm({ reference }: { reference: string }) {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
-        <h1 className="portal-title">Make an anonymous donation</h1>
-        <p className="mt-2 text-pine-body">Choose what you’re leaving at this drop point and add one photo. No account is required.</p>
+        <h1 className="portal-title">Donate anonymously</h1>
+        <p className="mt-2 text-pine-body">Enter the number of items and add a photo.</p>
       </div>
       {point.isPending && <p role="status">Checking your drop point…</p>}
       {point.isError && <div className="portal-error" role="alert">{point.error.message} <Link className="underline" to="/">Find a drop point</Link>.</div>}
       {point.data && <form className="portal-panel space-y-6" onSubmit={donate}>
-        <p className="flex items-center gap-2 rounded-lg bg-pine-soft p-3"><MapPin size={18} className="text-verified" /> <strong>{point.data.locationName}</strong><span className="font-mono text-sm text-frost-muted">{point.data.locationId}</span></p>
+        <p className="flex items-center gap-2 rounded-lg bg-pine-soft p-3"><MapPin size={18} className="text-verified" /> <strong>{point.data.locationName}</strong></p>
         <fieldset disabled={Boolean(stage) || Boolean(work)} className="grid gap-3 sm:grid-cols-2">
           <legend className="mb-2 font-display text-xl font-semibold">Clothing quantities</legend>
           {CLOTHING_CATEGORIES.map(({ value, label }) => <label key={value} className="flex items-center justify-between gap-2 text-sm font-semibold">
@@ -100,7 +100,7 @@ function Receipt({ receipt }: { receipt: DonationReceipt }) {
   const [message, setMessage] = useState('');
   return <section className="portal-panel mx-auto max-w-2xl space-y-5">
     <h1 className="portal-title">Donation submitted</h1>
-    <p className="text-pine-body">Save both values now. You’ll need them to check your donation, and the token is shown only on this receipt.</p>
+    <p className="text-pine-body">Save both codes to track your donation. Your private token is shown only once.</p>
     <dl className="space-y-3 rounded-xl bg-snow p-4">
       <div><dt className="text-sm font-semibold">Donation ID</dt><dd className="break-all font-mono">{receipt.donationId}</dd></div>
       <div><dt className="text-sm font-semibold">Private tracking token</dt><dd className="break-all font-mono">{receipt.trackingToken}</dd></div>

@@ -7,7 +7,7 @@ import './auth.css';
 
 export const roles = [
   { role: 'VOLUNTEER', label: 'Volunteer', icon: Users, description: 'Collect, inspect and deliver clothing on campus.' },
-  { role: 'NGO', label: 'NGO', icon: Building2, description: 'Request clothing and connect it with your community.' },
+  { role: 'NGO', label: 'NGO', icon: Building2, description: 'Request clothing and confirm deliveries.' },
   { role: 'ADMIN', label: 'Admin', icon: ShieldCheck, description: 'Coordinate donations, volunteers and partner organisations.' },
 ] as const;
 
@@ -42,13 +42,7 @@ export function AuthLayout({ mode, role, children }: { mode: 'login' | 'signup';
     <main className="auth-frame">
       <aside className="auth-illustration" aria-label="Blanket Run campus winter drive">
         <SnowfallCanvas />
-        <div className="auth-scene-copy">
-          <span className="season-pill"><Snowflake size={13} aria-hidden="true" /> CAMPUS WINTER DRIVE <span>2026</span></span>
-          <h2>{mode === 'login' ? 'Good to have you' : 'Be the hands'}<br /><em className="festive-word">{mode === 'login' ? 'back.' : 'behind the warmth.'}</em></h2>
-          <p>{mode === 'login' ? 'Every collection, every coat and every delivery makes winter a little kinder.' : 'A campus working together can make someone’s winter a little warmer.'}</p>
-        </div>
         <img className="auth-campus-art" src="/images/winter-campus-3d.webp" alt="" width="1536" height="1024" />
-        <div className="auth-scene-caption"><Snowflake size={15} aria-hidden="true" /> A second season of warmth.</div>
       </aside>
       <section className="auth-form-panel" aria-labelledby="auth-title">
         <div className="auth-form-inner">{children}

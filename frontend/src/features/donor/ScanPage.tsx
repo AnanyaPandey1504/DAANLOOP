@@ -86,7 +86,7 @@ export function ScanPage() {
 
   return <PortalShell section="Start a donation">
     <div className="mx-auto max-w-2xl space-y-5">
-      <div><h1 className="portal-title">Scan your drop point</h1><p className="mt-2 text-pine-body">Use the QR code at the campus donation bin to lock your donation to that location.</p></div>
+      <div><h1 className="portal-title">Scan the bin’s QR code</h1></div>
       <section className="portal-panel space-y-4">
         {scanning && <video ref={video} autoPlay muted playsInline className="aspect-video w-full rounded-xl bg-pine object-cover" aria-label="Camera preview" />}
         <Button variant="pine" onClick={() => { setError(''); setScanning(!scanning); }}><Camera size={18} /> {scanning ? 'Close camera' : 'Scan with camera'}</Button>
@@ -110,13 +110,12 @@ export function ScanPage() {
           location.qrReference ? (
             <Link key={location.locationId} className="flex items-center gap-3 rounded-lg border border-frost px-3 py-2 font-semibold hover:bg-snow" to={'/donate/' + encodeURIComponent(location.qrReference)}>
               <MapPin size={17} className="text-verified" /> {location.locationName}
-              <span className="ml-auto font-mono text-xs text-frost-muted">{location.locationId}</span>
             </Link>
           ) : (
             <div key={location.locationId} className="flex items-center gap-3 rounded-lg border border-frost px-3 py-2 text-sm">
               <MapPin size={17} className="text-verified" />
               <span className="font-semibold">{location.locationName}</span>
-              <span className="ml-auto font-mono text-xs text-frost-muted">{location.locationId} · Scan QR at bin</span>
+              <span className="ml-auto font-mono text-xs text-frost-muted">Scan QR at bin</span>
             </div>
           )
         ))}

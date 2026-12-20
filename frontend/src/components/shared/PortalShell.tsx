@@ -1,3 +1,4 @@
+import { usePortalBackspace } from '@/components/shared/portalNavigation';
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
@@ -47,16 +48,15 @@ export function PortalShell({
   nav = [],
   sidebarGroups,
   signedIn = false,
-  headerAction,
 }: {
   children: ReactNode;
   section: string;
   nav?: PortalNavItem[];
   sidebarGroups?: SidebarNavGroup[];
   signedIn?: boolean;
-  headerAction?: ReactNode;
 }) {
   const navigate = useNavigate();
+  usePortalBackspace(signedIn);
   const client = useQueryClient();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const session = signedIn ? getStoredSession() : null;
@@ -94,7 +94,6 @@ export function PortalShell({
               <span className="hidden text-sm font-medium text-[#59716f] sm:inline-block">{section}</span>
             </div>
             <div className="flex items-center gap-2">
-              {headerAction}
               <Link to="/">
                 <Button variant="secondary" size="sm">Back to home</Button>
               </Link>
@@ -106,7 +105,7 @@ export function PortalShell({
         </main>
         <footer className="portal-footer">
           <div className="portal-footer-inner">
-            <span className="font-mono text-[11px]">Blanket Run · Anonymous Campus Winter Drive</span>
+            <span className="font-mono text-[11px]">Blanket Run</span>
             <div className="flex items-center gap-4">
               <Link to="/donate" className="hover:text-[#214b43] hover:underline">Donate</Link>
               <Link to="/track" className="hover:text-[#214b43] hover:underline">Track a drop</Link>
@@ -159,7 +158,7 @@ export function PortalShell({
       <nav aria-label={section} className="portal-sidebar-scroll">
         {effectiveGroups.map((group) => (
           <div key={group.label}>
-            <p className="portal-nav-group-label">{group.label}</p>
+            <span className="sr-only">{group.label}</span>
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const displayCount = item.isNotifications ? unreadNotifications : item.count;
@@ -186,23 +185,7 @@ export function PortalShell({
                       onClick={closeDrawer}
                       className="portal-rail-item"
                     >
-                      {({ isActive }) => (
-                        <>
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            {item.icon && (
-                              <span className={isActive ? 'shrink-0 text-[#28584a]' : 'shrink-0 text-[#59716f]'}>
-                                {item.icon}
-                              </span>
-                            )}
-                            <span className="truncate">{item.label}</span>
-                          </span>
-                          {typeof displayCount === 'number' && displayCount > 0 && (
-                            <span className="portal-rail-count" data-alert={Boolean(item.alert || item.isNotifications)}>
-                              {displayCount > 99 ? '99+' : displayCount}
-                            </span>
-                          )}
-                        </>
-                      )}
+                      {inner}
                     </NavLink>
                   );
                 }
@@ -234,8 +217,7 @@ export function PortalShell({
             {initialsFrom(session?.email, section)}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-[#214b43]">{session?.role ?? section}</p>
-            <p className="truncate font-mono text-[11px] text-[#59716f]" title={session?.email}>
+            <p className="truncate text-sm text-[#59716f]" title={session?.email}>
               {session?.email ?? 'Authenticated session'}
             </p>
           </div>
@@ -286,18 +268,10 @@ export function PortalShell({
               >
                 <Menu size={18} />
               </button>
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className="truncate font-semibold text-[#214b43]">{section}</span>
-                <span className="hidden h-4 w-px bg-[#dce6e8] sm:inline-block" aria-hidden="true" />
-                <span className="hidden items-center gap-1.5 font-mono text-[11px] text-[#59716f] sm:inline-flex">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#1e6b5b]" aria-hidden="true" />
-                  Live workspace
-                </span>
-              </div>
+              <span className="truncate font-semibold text-[#214b43]">{section}</span>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              {headerAction}
               {unreadNotifications > 0 && (
                 <Link
                   to={
@@ -322,17 +296,6 @@ export function PortalShell({
           <main id="portal-content" className="portal-main">
             {children}
           </main>
-
-          <footer className="portal-footer">
-            <div className="portal-footer-inner">
-              <span className="font-mono text-[11px]">Blanket Run · Daanloop</span>
-              <div className="flex flex-wrap items-center gap-4">
-                <Link to="/donate" className="hover:text-[#214b43] hover:underline">Drop-point donation</Link>
-                <Link to="/track" className="hover:text-[#214b43] hover:underline">Track a drop</Link>
-                <Link to="/" className="hover:text-[#214b43] hover:underline">Home</Link>
-              </div>
-            </div>
-          </footer>
         </div>
       </div>
     </div>
