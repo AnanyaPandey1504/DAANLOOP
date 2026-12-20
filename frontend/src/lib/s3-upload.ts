@@ -7,8 +7,10 @@ export function validateDonationPhoto(file: File): string | null {
   }
   if (file.size === 0) return 'Choose a photo that is not empty.';
   if (file.size > MAX_FILE_BYTES) {
-    return 'Photograph must be 5 MB or smaller.';
-  }
+  const actualMB = (file.size / (1024 * 1024)).toFixed(2);
+
+  return `Selected photo is ${actualMB} MB. Maximum allowed size is 5 MB.`;
+}
   return null;
 }
 
